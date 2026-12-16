@@ -1,3 +1,4 @@
+import { assess } from "./assessment.js";
 import { learn, stats, knowledge, meta } from "./learn.js";
 import {
   cloud,
@@ -43,6 +44,8 @@ export class Engine {
       ["/ask", "/quick", "/goal", "/note", "/search", "/import"].includes(cmd)
     )
       throw Error("Include text after " + cmd);
+    const paper = await assess(db, this.ai, cmd, arg, signal);
+    if (paper !== undefined) return paper;
     const result = await learn(db, this.ai, cmd, arg, signal, delta);
     if (result !== undefined) return result;
     switch (cmd) {

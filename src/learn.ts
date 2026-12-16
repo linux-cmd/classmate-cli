@@ -5,6 +5,7 @@ import type { Provider, Delta } from "./provider.js";
 const label = z.string().trim().min(1).max(300);
 const unit = z.object({
   module: label,
+  lessons: z.array(label).min(2).max(6).optional(),
   concept: label,
   objective: label,
   requires: z.array(z.number().int().min(1)),
@@ -13,6 +14,15 @@ export const plan = z.object({
   subject: label,
   units: z.array(unit).min(2).max(16),
 });
+export function stages(u: z.infer<typeof unit>) {
+  return (
+    u.lessons ?? [
+      "Understand " + u.concept,
+      "Apply " + u.concept,
+      "Connect and explain",
+    ]
+  );
+}
 type Plan = z.infer<typeof plan>;
 export const quiz = z.object({
   type: z.enum(["MCQ", "numeric", "FRQ"]),
@@ -35,7 +45,7 @@ export function validate(p: Plan) {
   });
   return p;
 }
-const key = (p: Plan, i: number) =>
+export const key = (p: Plan, i: number) =>
   normalize(p.subject + " / " + p.units[i].concept);
 export const meta = (r: Row) => JSON.parse(r.meta);
 export function evidence(db: Store) {
@@ -152,9 +162,9 @@ export function course(db: Store, id = Number(db.pref("active"))) {
           (u.requires.length ? "  ← " + u.requires.join(",") : ""),
       )
       .join("\n");
-  return { r, p, next, outline };
+  return { r, p, next, outline, marks };
 }
-function card(
+export function card(
   db: Store,
   front: string,
   back: string,
@@ -213,7 +223,7 @@ export async function learn(
           cmd +
           " " +
           arg +
-          ". Use stable subject and concept names. Include prerequisites, " +
+          ". Give each unit 2–4 distinct lesson titles in lessons. Use stable subject and concept names. Include prerequisites, " +
           (cmd === "/exam"
             ? "diagnostic objectives and timed exam practice"
             : cmd === "/project"
@@ -233,6 +243,12 @@ export async function learn(
       db.set("active", String(n));
       return course(db, n).outline;
     });
+  }
+  if (cmd === "/adjust") {
+    const { r } = course(db);
+    if (!arg) throw Error("Provide new constraints");
+    db.update(r, r.body, { ...meta(r), constraints: arg });
+    return "Updated course preferences. Saved lessons retained.";
   }
   if (cmd === "/resume") {
     const c = course(db, id || undefined);
@@ -332,6 +348,8 @@ export async function learn(
         .some((a) => meta(a).prompt === normalize(q.question));
       db.add("attempt", r.title, arg + "\n" + result, {
         quiz: r.id,
+        course: m.course,
+        i: m.i,
         skill: q.skill,
         score,
         prompt: normalize(q.question),
@@ -354,12 +372,19 @@ export async function learn(
     });
   }
   if (["/lesson", "/skip", "/revisit", "/quiz"].includes(cmd)) {
-    const { p, r, next } = course(db);
-    const i = (id || next + 1) - 1,
+    const { p, r, next, marks } = course(db);
+    const [n, part] = first.split(".").map(Number);
+    const i = (n || next + 1) - 1,
       u = p.units[i];
     if (!u) throw Error("Specify a unit number from /resume");
+    const titles = stages(u),
+      step = (part || 1) - 1;
+    if (!titles[step]) throw Error("Invalid lesson number");
     const k = key(p, i),
       context =
+        "Updated constraints: " +
+        (meta(r).constraints ?? "") +
+        "\n" +
         r.body +
         " " +
         r.title +
@@ -388,7 +413,14 @@ export async function learn(
     if (cmd === "/lesson") {
       const cached = db
         .list("lesson")
-        .find((a) => meta(a).course === r.id && meta(a).i === i && !tail);
+        .find(
+          (a) =>
+            meta(a).course === r.id &&
+            meta(a).i === i &&
+            (meta(a).step ?? 0) === step &&
+            !tail &&
+            (!marks.includes("retry") || marks[i] !== "retry" || !!part),
+        );
       db.set("unit", String(i + 1));
       if (cached) {
         db.set("last", String(cached.id));
@@ -397,6 +429,18 @@ export async function learn(
       const body = await ai.ask(
         "Learner profile: " +
           db.pref("profile").slice(0, 1000) +
+          "\nStage " +
+          (step + 1) +
+          ": " +
+          titles[step] +
+          ". " +
+          (marks[i] === "retry" || tail === "repair"
+            ? "Use the recent incorrect responses to identify a misconception. Rebuild missing prerequisites with a contrasting example and end with a reassessment."
+            : step === 1
+              ? "Guide a worked application."
+              : step >= 2
+                ? "Use Socratic transfer questions."
+                : "Start with a concrete analogy.") +
           "\nTeach one focused lesson, adapting to mistakes. Include a worked example or demonstration and a check. " +
           context +
           "\nStyle: " +
@@ -405,7 +449,10 @@ export async function learn(
         delta,
       );
       signal.throwIfAborted();
-      db.set("last", String(db.add("lesson", k, body, { course: r.id, i })));
+      db.set(
+        "last",
+        String(db.add("lesson", k, body, { course: r.id, i, step })),
+      );
       return body;
     }
     if (db.list("quiz").some((a) => !meta(a).done))

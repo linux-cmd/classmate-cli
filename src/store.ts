@@ -1,3 +1,4 @@
+import { checkSession, sessionSchema } from "./assessment.js";
 import { seal, unseal } from "./backup.js";
 import { validate, plan, quiz } from "./learn.js";
 import { DatabaseSync } from "node:sqlite";
@@ -22,8 +23,12 @@ function validateLearningRow(r: Row) {
   const m = JSON.parse(r.meta);
   if (Array.isArray(m)) return false;
   switch (r.kind) {
+    case "assessment":
+      return sessionSchema.safeParse(m).success;
     case "setting":
-      return /^(active|profile|thread|unit|last|skip:\d+:\d+)$/.test(r.title);
+      return /^(paper|active|profile|thread|unit|last|skip:\d+:\d+)$/.test(
+        r.title,
+      );
     case "course":
       validate(plan.parse(m));
       return true;
@@ -158,7 +163,7 @@ pragma user_version=1;commit;`);
       version: 1,
       rows: this.db
         .prepare(
-          "select * from records where kind!='setting' or title in ('active','profile','thread','last','unit') or title like 'skip:%'",
+          "select * from records where kind!='setting' or title in ('paper','active','profile','thread','last','unit') or title like 'skip:%'",
         )
         .all(),
     });
@@ -186,6 +191,7 @@ pragma user_version=1;commit;`);
           ["assessment", "lesson", "quiz"].includes(r.kind) &&
           (r.kind !== "quiz" || m.course != null)
         ) {
+          if (r.kind === "assessment") checkSession(r, this);
           const units = plan.parse(
             JSON.parse(this.get(m.course, "course").meta),
           ).units;
@@ -196,6 +202,8 @@ pragma user_version=1;commit;`);
         if (r.kind === "attempt" && m.session)
           this.get(m.session, "assessment");
       }
+      if (this.pref("paper"))
+        this.get(Number(this.pref("paper")), "assessment");
       if (this.pref("active")) this.get(Number(this.pref("active")), "course");
     });
   }

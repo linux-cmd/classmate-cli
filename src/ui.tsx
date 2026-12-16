@@ -1,8 +1,9 @@
+import { sheet } from "./assessment.js";
 import { useEffect, useState, useRef } from "react";
 import { Box, Text, render, useWindowSize, useInput, useApp } from "ink";
 import wrap from "wrap-ansi";
 import { Engine, summary } from "./engine.js";
-import { stats, due, course, knowledge, meta } from "./learn.js";
+import { stats, due, course, knowledge, meta, stages } from "./learn.js";
 import { failure } from "./provider.js";
 import { stripVTControlCharacters } from "node:util";
 export const clean = (s: string) =>
@@ -24,6 +25,13 @@ const pages = [
   "Settings",
 ];
 const commands = [
+  "test",
+  "papers",
+  "paper",
+  "flag",
+  "respond",
+  "submit",
+  "adjust",
   "quick",
   "deep",
   "exam",
@@ -237,6 +245,8 @@ export function App({ engine: e }: { engine: Engine }) {
     const c = course(d);
     display(c.p.subject, c.outline, [
       button("Continue recommended lesson", "/lesson"),
+      action("Diagnostic assessment", () => begin("diagnostic")),
+      ask("Adjust pace or deadline", "/adjust"),
       ...c.p.units.map((u, i) =>
         action(i + 1 + "   " + u.concept, () => unit(i + 1)),
       ),
@@ -250,12 +260,18 @@ export function App({ engine: e }: { engine: Engine }) {
       u.concept,
       u.objective + "\nPrerequisites   " + (u.requires.join(" · ") || "None"),
       [
-        button("Start lesson", "/lesson " + n),
+        ...lessonButtons(n),
         button("Check understanding", "/quiz " + n + " MCQ"),
         button("Skip known topic", "/skip " + n),
         button("Revisit topic", "/revisit " + n),
         action("Curriculum", tree),
       ],
+    );
+  }
+  function lessonButtons(n: number) {
+    const c = course(d);
+    return stages(c.p.units[n - 1]).map((label, i) =>
+      button(i + 1 + "   " + label, "/lesson " + n + "." + (i + 1)),
     );
   }
   function courses() {
@@ -324,11 +340,110 @@ export function App({ engine: e }: { engine: Engine }) {
       ...records("card"),
     ];
   }
+  function papers() {
+    return d
+      .list("assessment")
+      .map((r) => button(meta(r).status + "    " + r.title, "/paper " + r.id));
+  }
+  function begin(kind: string) {
+    dialog(
+      "Configure " + kind,
+      [
+        "Question count  ·  1–100",
+        "Time in minutes  ·  0 for untimed",
+        "Course positions · all or 1,2,3 (repeat to weight)\n" +
+          course(d)
+            .p.units.map((u, i) => i + 1 + " " + u.concept)
+            .join("\n"),
+        "Format  ·  mixed, MCQ, numeric, short, essay, FRQ or reasoning",
+      ],
+      ([n, t, units, style]) =>
+        void run(
+          "/test " +
+            kind +
+            " " +
+            n +
+            " " +
+            Number(t) * 60 +
+            " " +
+            units.replaceAll(" ", "") +
+            " " +
+            style,
+        ),
+    );
+  }
+  function paperView(result: string) {
+    const { m, q } = sheet(d);
+    if (m.status === "complete") {
+      const weak = [
+        ...new Set(
+          m.items.filter((a) => a.grade!.score < 0.8).map((a) => a.unit),
+        ),
+      ];
+      return display("Results · unofficial", result, [
+        ...weak.flatMap((n) => [
+          button("Repair unit " + n, "/lesson " + n + " repair"),
+          button("Reassess unit " + n, "/test practice 2 0 " + n),
+        ]),
+        action("Curriculum", tree),
+        button("Review cards", "/review"),
+      ]);
+    }
+    if (m.status === "paused")
+      return display("Paused", result, [button("Resume", "/paper")]);
+    display("Assessment", result, [
+      ...q.choices.map((x, i) =>
+        button(
+          String.fromCharCode(65 + i) + "   " + x,
+          "/respond " + String.fromCharCode(65 + i),
+        ),
+      ),
+      ...(q.choices.length ? [] : [ask("Enter or replace answer", "/respond")]),
+      ...(m.cursor + 1 < m.items.length
+        ? [button("Next question", "/jump " + (m.cursor + 2))]
+        : []),
+      ...(m.cursor ? [button("Previous question", "/jump " + m.cursor)] : []),
+      button(q.flag ? "Remove flag" : "Flag for review", "/flag"),
+      action("Question navigator", () =>
+        display(
+          "Questions",
+          "Choose a question",
+          m.items.map((a, i) =>
+            button(
+              i +
+                1 +
+                "   " +
+                (a.flag ? "Flagged   " : "") +
+                (a.response ? "Answered   " : "Blank   ") +
+                a.question,
+              "/jump " + (i + 1),
+            ),
+          ),
+        ),
+      ),
+      ...(m.mode === "practice" ? [button("Hint", "/clue")] : []),
+      ...(!m.seconds && m.mode !== "exam" ? [button("Pause", "/pause")] : []),
+      action("Finish and submit", () =>
+        display(
+          "Submit assessment?",
+          m.items.filter((a) => !a.response).length +
+            " unanswered · answers will lock",
+          [
+            button("Return to questions", "/paper"),
+            button("Submit now", "/submit"),
+          ],
+        ),
+      ),
+    ]);
+  }
   function practice() {
     return [
+      ...["diagnostic", "practice", "exam"].map((kind) =>
+        action("Start " + kind, () => begin(kind)),
+      ),
+      ...papers(),
       button("Start a quick question", "/quiz"),
       button("Resume quick question", "/pending"),
-      ...courses(),
     ];
   }
   function screen(): View {
@@ -432,7 +547,11 @@ export function App({ engine: e }: { engine: Engine }) {
           actions: [...courses(), ...records("attempt")],
         };
       case 8:
-        return { title, body: overview, actions: [...records("attempt")] };
+        return {
+          title,
+          body: overview,
+          actions: [...papers(), ...records("attempt")],
+        };
       default:
         return {
           title,
@@ -473,6 +592,19 @@ export function App({ engine: e }: { engine: Engine }) {
       const [verb, arg] = value.split(" "),
         n = Number(d.pref("unit")) || 1;
       if (
+        [
+          "/test",
+          "/paper",
+          "/respond",
+          "/jump",
+          "/clue",
+          "/flag",
+          "/pause",
+          "/submit",
+        ].includes(verb)
+      )
+        return paperView(result);
+      if (
         ["/resume", "/deep", "/exam", "/project", "/skip", "/revisit"].includes(
           verb,
         )
@@ -482,7 +614,8 @@ export function App({ engine: e }: { engine: Engine }) {
         return display("Courses", "Select a path", courses());
       if (verb === "/lesson")
         return display("Lesson " + n, result, [
-          button("Practice this lesson", "/quiz " + n + " MCQ"),
+          ...lessonButtons(n),
+          button("Practice this lesson", "/test practice 2 0 " + n),
           ...tools,
           ...[
             "Simplify",
