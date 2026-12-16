@@ -19,3 +19,4 @@
 5. Standalone binaries, unrestricted execution, sync, school-platform connectors and continuous voice remain deferred.
 
 Use npm run build, npm run check and npm test to resume. See docs/architecture.md for schema compatibility, security boundaries and assessment state transitions.
+v0.3 Stage A. Clean e86f2ab baseline 27 passed. Render checkpoint 33 passed. WT_SESSION true, 120 columns, 113 lines up to 116 cells on a real Ollama lesson plus nested-list and matrix fixtures.

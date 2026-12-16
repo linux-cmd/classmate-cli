@@ -1,3 +1,5 @@
+import { formatContent, stablePrefix, unicodeMath } from "./format.js";
+import { useMemo } from "react";
 import { kinds } from "./templates.js";
 import { analytics, pace } from "./insights.js";
 import { sheet } from "./assessment.js";
@@ -703,7 +705,12 @@ export function App({ engine: e }: { engine: Engine }) {
     try {
       const result = await e.run(value, ac.signal, (x) => {
         text += x;
-        set({ title: "Teaching", body: text, actions: [] });
+        if (x.includes("\n"))
+          set({
+            title: "Teaching",
+            body: stablePrefix(text) || "Preparing…",
+            actions: [],
+          });
       });
       const [verb, arg] = value.split(" "),
         n = Number(d.pref("unit")) || 1;
@@ -862,7 +869,7 @@ export function App({ engine: e }: { engine: Engine }) {
     }
   }
   const current = view ?? screen();
-  const options = palette
+  const baseOptions = palette
     ? [
         ...pages.map((p, i) => action("Go to   " + p, () => navigate(i))),
         ...paths(),
@@ -896,11 +903,46 @@ export function App({ engine: e }: { engine: Engine }) {
         "\n\n" +
         modal.fields[modal.values.length]
       : current.body;
-  const lines = wrap(
-    clean(body).replace(/^#+ /gm, "").replaceAll("**", ""),
-    w,
-    { hard: true, trim: false },
-  ).split("\n");
+  const reading =
+    !!view &&
+    !palette &&
+    !modal &&
+    /^(Teaching|Tutor|Lesson|chat|lesson|note|document|Results|Feedback|Quick practice|Assessment)/i.test(
+      view.title,
+    );
+  const { lines, formulas } = useMemo(
+    () =>
+      reading
+        ? formatContent(body, w)
+        : {
+            lines: wrap(clean(body), w, { hard: true, trim: false }).split(
+              "\n",
+            ),
+            formulas: [],
+          },
+    [body, w, reading],
+  );
+  const options =
+    reading && !busy && formulas.length
+      ? [
+          ...baseOptions,
+          action("Open equations in KaTeX", () =>
+            display(
+              "Equations",
+              "Choose an expression",
+              formulas.map((f, i) =>
+                action(
+                  "Expression " + (i + 1) + "   " + unicodeMath(f),
+                  () =>
+                    void import("./lab.js")
+                      .then((m) => m.lab(f))
+                      .catch((err) => warn(failure(err))),
+                ),
+              ),
+            ),
+          ),
+        ]
+      : baseOptions;
   const mh =
     modal || busy
       ? 0

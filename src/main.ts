@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { formatContent } from "./format.js";
 import { stripVTControlCharacters as clean } from "node:util";
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
@@ -17,16 +18,18 @@ if (!command && process.stdin.isTTY) {
   const controller = new AbortController();
   process.once("SIGINT", () => controller.abort());
   try {
-    let streamed = false;
-    const answer = await engine.run(
-      command || "/history",
-      controller.signal,
-      (d) => {
-        streamed = true;
-        process.stdout.write(clean(d).replaceAll("\x1b", ""));
-      },
+    const answer = await engine.run(command || "/history", controller.signal);
+    const content =
+      !command.startsWith("/") ||
+      /^\/(ask|quick|lesson|open|study|submit|paper)\b/.test(command);
+    console.log(
+      content
+        ? formatContent(
+            answer,
+            Math.max(20, (process.stdout.columns ?? 100) - 2),
+          ).lines.join("\n")
+        : clean(answer),
     );
-    console.log(streamed ? "" : clean(answer));
   } catch (e) {
     console.error(clean(failure(e)));
     process.exitCode = 1;
