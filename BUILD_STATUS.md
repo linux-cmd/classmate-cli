@@ -1,4 +1,4 @@
-﻿# ClassMate CLI 0.1.0 · source preview
+# ClassMate CLI 0.1.0 · source preview
 
 ## Verified
 
@@ -13,7 +13,7 @@
 - The DevKit handles refresh and disconnect. Expiration, revocation and an actual usage limit were not induced. Its pinned streaming interface does not expose reasoning effort. Switching to a saved ChatGPT account sends a short verification request.
 - Courses use one progressively generated lesson per unit with optional variants. Diagnostics are user-initiated quizzes. Exam mode supports one pending question across courses. No proctored exam or validated scoring scale. Goals store dates as text. Rewards are derived and hidden by /rewards off.
 - Terminal rendering simplifies Markdown and math. Mouse support depends on terminal event delivery. Keyboard and full-screen testing was on Windows. The checked-in capture is plain text. macOS and Linux CI check builds and scripted behavior only.
-- Lab HTTP and KaTeX output tested. Browser interaction and Plotly appearance need visual verification. Speech capture, non-Windows speech, PDF, DOCX, HTML, OCR and live SearXNG need end-to-end checks. Research uses snippets and user-directed synthesis. No automatic browsing or direct website ingestion.
+- Lab HTTP restrictions passed. Headless Chrome rendered the KaTeX equation and Plotly curve. A keyboard slider change from 1 to 0.9 altered the plotted path. Speech capture, non-Windows speech, PDF, DOCX, HTML, OCR and live SearXNG need end-to-end checks. Research uses snippets and user-directed synthesis. No automatic browsing or direct website ingestion.
 - Backups are plaintext. Restore validates envelope, kinds and core metadata, without full relational integrity checking. Only restore trusted files. External parsers are optional local processes without additional sandboxing.
 
 ## Next work

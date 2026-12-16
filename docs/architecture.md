@@ -1,4 +1,4 @@
-﻿# Architecture and maintenance
+# Architecture and maintenance
 
 ClassMate runs as a local Node process. Node 26 was available on the development host and ran the official local DevKit, SQLite FTS5 and Ink together. Bun was absent. Ink allowed a single runtime and an alternate terminal buffer. OpenTUI and OpenCode were interface references. No agent shell or copied upstream TUI source is included.
 
@@ -27,4 +27,3 @@ A future sync adapter should read an allowlisted learning export, assign durable
 Reviewed repository READMEs and license metadata for OpenTUI, OpenCode, Codex, Ollama, ts-fsrs, MarkItDown, KaTeX, Plotly.js, Pyodide, SymPy, whisper.cpp, Piper, SearXNG and Ink. The optional Python sandbox needs a separate resource and network isolation design. Piper is GPL-3.0 and SearXNG is AGPL-3.0. Neither is redistributed.
 
 The authentication adapter follows the [quickstart](https://developers.openai.com/siwc/quickstart), [cookbook](https://developers.openai.com/cookbook/articles/sign-in-with-chatgpt), [preview constraints](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations) and pinned SDK source. See THIRD_PARTY_NOTICES.md.
-

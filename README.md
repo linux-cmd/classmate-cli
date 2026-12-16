@@ -1,4 +1,4 @@
-﻿# ClassMate CLI
+# ClassMate CLI
 
 **Learn anything. Master everything.**
 
@@ -70,6 +70,8 @@ Import a local file with `/import path`. Use `/library` to find its ID. Try `/st
 - `/lab x^2+2x+1` opens a local KaTeX preview plus a separate adjustable quadratic demo. The preview accepts TeX. The graph always uses the demo equation. The server expires after two minutes.
 - `/speak ID` reads up to 1,600 characters via Windows Speech, macOS say or espeak-ng. On Windows, `/listen` requests one utterance and pre-fills a tutor question for review before submission.
 
+![Local equation lab with an adjustable quadratic curve](docs/lab.png)
+
 ## Privacy and recovery
 
 The database under `~/.classmate/study.db` and JSON backups contain **unencrypted learning data**. Set `CLASSMATE_HOME` for another study directory. The SDK stores encrypted connection data separately under `~/.config/classmate-cli`. The OS keyring holds the encryption key. Changing study directories does not change the connected account.
@@ -81,4 +83,3 @@ Use `/backup new-file.json` outside the repository. Export refuses to overwrite 
 ## Develop
 
 Run `npm ci`, `npm run build`, `npm run check` and `npm test`. CI exercises mock providers and loopback fixtures without a personal account. See [verification notes](BUILD_STATUS.md) for live checks, known gaps and next steps.
-
