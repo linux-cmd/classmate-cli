@@ -103,6 +103,8 @@ export function provider(
   return {
     models,
     async ask(input, signal, delta, schema) {
+      if (input.length > 48000)
+        throw Error("Context too large. Shorten your request.");
       const list = await models(signal);
       const selected =
         model === "auto"
@@ -116,8 +118,8 @@ export function provider(
           : model;
       if (!selected || !list.includes(selected))
         throw Error("No matching model. Check /models and /model auto");
-      if (remote)
-        return (
+      if (remote) {
+        const result = (
           await cloud.streamResponse({
             model: selected,
             input,
@@ -126,6 +128,10 @@ export function provider(
             onDelta: delta,
           })
         ).text;
+        signal.throwIfAborted();
+        if (!result.trim()) throw Error("Incomplete ChatGPT response");
+        return result;
+      }
       const r = await local("chat", signal, {
         model: selected,
         stream: true,
@@ -159,8 +165,18 @@ export function failure(e: unknown) {
   const x = e as { status?: number; message?: string; code?: string };
   if (x.status === 429 || x.code === "rate_limit_exceeded")
     return "Usage limit reached. Session saved. /usage to manage, /ollama to opt in locally, or study offline.";
+  if (
+    [
+      "sign_in_required",
+      "invalid_grant",
+      "sharing_not_enabled",
+      "reauth_required",
+    ].includes(x.code ?? "")
+  )
+    return "Reconnect in Settings to authorize plan usage.";
   if (x.status === 401 || x.status === 403)
     return "Check authorization with /status and reconnect via /login consent";
+  if (x.code === "ABORT_ERR") return "Cancelled";
   return x.message === "fetch failed"
     ? "Disconnected. Check Ollama and /models."
     : (x.message ?? "Request failed");

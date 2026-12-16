@@ -24,3 +24,4 @@
 4. Defer standalone binaries until native keyring, SDK licensing and asset packaging are validated. Python execution, symbolic verification, sync, school connectors and continuous voice are deferred.
 
 To resume, run npm run build, npm run check and npm test from the checkout. Keep generated data and the SDK out of commits.
+Stage A v0.2.0 started from clean 9dd7485. Windows baseline build, check and all 11 tests passed. Upgrade tests use disposable stores.

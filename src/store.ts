@@ -1,3 +1,4 @@
+import { seal, unseal } from "./backup.js";
 import { validate, plan, quiz } from "./learn.js";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -84,7 +85,15 @@ create trigger added after insert on records begin insert into search(rowid,titl
 create trigger removed after delete on records begin delete from search where rowid=old.id;end;
 create trigger changed after update on records begin update search set title=new.title,body=new.body where rowid=new.id;end;
 pragma user_version=1;commit;`);
-    else if (v !== 1) throw Error("Unsupported database version");
+    else if (v !== 1 && v !== 2) throw Error("Unsupported database version");
+    if (v !== 2)
+      this.transaction(() => {
+        if (this.db.prepare("pragma user_version").get()!.user_version === 2)
+          return;
+        this.db.exec(
+          "create index timeline on records(kind,at); create index courseLinks on records(json_extract(meta,'$.course')) where kind in ('lesson','assessment'); pragma user_version=2",
+        );
+      });
   }
   transaction<T>(fn: () => T) {
     this.db.exec("begin immediate");
@@ -144,33 +153,49 @@ pragma user_version=1;commit;`);
     if (r) this.update(r, v);
     else this.add("setting", k, v);
   }
-  backup(path: string) {
-    writeFileSync(
-      path,
-      JSON.stringify({
-        version: 1,
-        rows: this.db
-          .prepare(
-            "select * from records where kind!='setting' or title in ('active','profile','thread','last','unit') or title like 'skip:%'",
-          )
-          .all(),
-      }),
-      { flag: "wx", mode: 0o600 },
-    );
+  backup(path: string, password?: string) {
+    const raw = JSON.stringify({
+      version: 1,
+      rows: this.db
+        .prepare(
+          "select * from records where kind!='setting' or title in ('active','profile','thread','last','unit') or title like 'skip:%'",
+        )
+        .all(),
+    });
+    writeFileSync(path, password === undefined ? raw : seal(raw, password), {
+      flag: "wx",
+      mode: 0o600,
+    });
   }
-  restore(path: string) {
+  restore(path: string, password?: string) {
     const data = z
       .object({
         version: z.literal(1),
         rows: z.array(row.refine(validateLearningRow)),
       })
-      .parse(JSON.parse(readFileSync(path, "utf8")));
+      .parse(JSON.parse(unseal(readFileSync(path, "utf8"), password)));
     this.transaction(() => {
       this.db.exec("delete from records");
       for (const r of data.rows)
         this.db
           .prepare("insert into records values(?,?,?,?,?,?)")
           .run(r.id, r.kind, r.title, r.body, r.meta, r.at);
+      for (const r of data.rows) {
+        const m = JSON.parse(r.meta);
+        if (
+          ["assessment", "lesson", "quiz"].includes(r.kind) &&
+          (r.kind !== "quiz" || m.course != null)
+        ) {
+          const units = plan.parse(
+            JSON.parse(this.get(m.course, "course").meta),
+          ).units;
+          if (r.kind !== "assessment" && !units[m.i])
+            throw Error("Invalid unit reference");
+        }
+        if (r.kind === "attempt" && m.quiz) this.get(m.quiz, "quiz");
+        if (r.kind === "attempt" && m.session)
+          this.get(m.session, "assessment");
+      }
       if (this.pref("active")) this.get(Number(this.pref("active")), "course");
     });
   }

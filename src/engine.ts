@@ -14,6 +14,7 @@ export class Engine {
   constructor(
     public db: Store,
     private custom?: Provider,
+    private account = cloud,
   ) {}
   get name() {
     return this.db.pref("provider", "Offline");
@@ -187,7 +188,7 @@ export class Engine {
         return summary(db.find(arg));
       case "/backup":
         db.backup(arg);
-        return "Saved learning data";
+        return "Saved unencrypted learning data. Protect this file.";
       case "/restore":
         if (words[0] !== "REPLACE")
           throw Error(
@@ -208,7 +209,7 @@ export class Engine {
         return "Deleted";
 
       case "/status": {
-        const s = await cloud.getSession();
+        const s = await this.account.getSession();
         return (
           this.name +
           " · ChatGPT " +
@@ -222,27 +223,31 @@ export class Engine {
       case "/login":
         if (arg !== "consent")
           return "Sign in with ChatGPT · /login consent opens your browser and tests one request using your ChatGPT allowance.";
-        if (!(await cloud.signIn({ signal, reconsent: true })).sharing)
+        if (!(await this.account.signIn({ signal, reconsent: true })).sharing)
           return "Identity only. Enable plan use and reconnect.";
         return this.run("/cloud", signal, delta);
       case "/cloud":
-        if (!(await cloud.getSession()).sharing)
+        if (!(await this.account.getSession()).sharing)
           throw Error("Authorize with /login consent");
-        await provider("ChatGPT").ask("Reply OK", signal, () => {});
+        await (this.custom ?? provider("ChatGPT")).ask(
+          "Reply OK",
+          signal,
+          () => {},
+        );
         db.set("provider", "ChatGPT");
         db.set("model", "auto");
         return "ChatGPT plan verified · /usage to manage";
       case "/logout":
         if (this.name === "ChatGPT") db.set("provider", "Offline");
-        await cloud.disconnect();
+        await this.account.disconnect();
         return "Disconnected";
       case "/usage":
         await usage();
         return "Opened ChatGPT usage settings";
       case "/ollama": {
-        const list = await provider("Ollama", "auto", arg || undefined).models(
-          signal,
-        );
+        const list = await (
+          this.custom ?? provider("Ollama", "auto", arg || undefined)
+        ).models(signal);
         if (!list.length) throw Error("Install an Ollama chat model");
         db.set("host", arg);
         db.set("provider", "Ollama");
