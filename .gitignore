@@ -1,0 +1,10 @@
+﻿node_modules/
+.sdk/
+dist/
+.env*
+*.db*
+*.sqlite*
+*.log
+*.bak
+.classmate/
+coverage/

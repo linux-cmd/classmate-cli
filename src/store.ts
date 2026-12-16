@@ -1,0 +1,121 @@
+﻿import { DatabaseSync } from "node:sqlite";
+import { readFileSync, writeFileSync } from "node:fs";
+import { z } from "zod";
+const row = z.object({
+  id: z.number().int().positive(),
+  kind: z.string(),
+  title: z.string(),
+  body: z.string(),
+  meta: z.string().refine((s) => {
+    try {
+      return !!JSON.parse(s) && typeof JSON.parse(s) === "object";
+    } catch {
+      return false;
+    }
+  }),
+  at: z.number().int(),
+});
+export type Row = z.infer<typeof row>;
+export class Store {
+  db: DatabaseSync;
+  constructor(file = ":memory:") {
+    this.db = new DatabaseSync(file);
+    this.db.exec("pragma busy_timeout=4000; pragma secure_delete=on;");
+    const v = this.db.prepare("pragma user_version").get()!.user_version;
+    if (v === 0)
+      this.db.exec(`begin immediate;
+create table records(id integer primary key autoincrement,kind text not null,title text not null,body text not null,meta text not null check(json_valid(meta)),at integer not null) strict;
+create index byKind on records(kind,id);
+create virtual table search using fts5(title,body);
+create trigger added after insert on records begin insert into search(rowid,title,body) values(new.id,new.title,new.body);end;
+create trigger removed after delete on records begin delete from search where rowid=old.id;end;
+create trigger changed after update on records begin update search set title=new.title,body=new.body where rowid=new.id;end;
+pragma user_version=1;commit;`);
+    else if (v !== 1) throw Error("Unsupported database version");
+  }
+  transaction<T>(fn: () => T) {
+    this.db.exec("begin immediate");
+    try {
+      const value = fn();
+      this.db.exec("commit");
+      return value;
+    } catch (e) {
+      this.db.exec("rollback");
+      throw e;
+    }
+  }
+  add(kind: string, title: string, body = "", meta: object = {}) {
+    return Number(
+      this.db
+        .prepare(
+          "insert into records(kind,title,body,meta,at) values(?,?,?,?,?)",
+        )
+        .run(kind, title, body, JSON.stringify(meta), Date.now())
+        .lastInsertRowid,
+    );
+  }
+  update(r: Row, body: string, meta = JSON.parse(r.meta)) {
+    if (
+      !this.db
+        .prepare(
+          "update records set body=?,meta=? where id=? and meta=? and body=?",
+        )
+        .run(body, JSON.stringify(meta), r.id, r.meta, r.body).changes
+    )
+      throw Error("Record changed. Reopen it.");
+  }
+  list(kind: string) {
+    return this.db
+      .prepare("select * from records where kind=? order by id desc")
+      .all(kind) as Row[];
+  }
+  find(q: string) {
+    return this.db
+      .prepare(
+        "select * from records where kind!='setting' and id in(select rowid from search where search match ? order by rank limit 25)",
+      )
+      .all('"' + q.replaceAll('"', '""') + '"') as Row[];
+  }
+  get(id: number, kind?: string) {
+    const r = this.db.prepare("select * from records where id=?").get(id) as
+      Row | undefined;
+    if (!r || (kind && r.kind !== kind))
+      throw Error("Select a valid " + (kind ?? "record") + " ID");
+    return r;
+  }
+  pref(k: string, fallback = "") {
+    return this.list("setting").find((r) => r.title === k)?.body ?? fallback;
+  }
+  set(k: string, v: string) {
+    const r = this.list("setting").find((r) => r.title === k);
+    if (r) this.update(r, v);
+    else this.add("setting", k, v);
+  }
+  backup(path: string) {
+    writeFileSync(
+      path,
+      JSON.stringify({
+        version: 1,
+        rows: this.db
+          .prepare("select * from records where kind!='setting'")
+          .all(),
+      }),
+      { flag: "wx", mode: 0o600 },
+    );
+  }
+  restore(path: string) {
+    const data = z
+      .object({
+        version: z.literal(1),
+        rows: z.array(row.refine((r) => r.kind !== "setting")),
+      })
+      .parse(JSON.parse(readFileSync(path, "utf8")));
+    this.transaction(() => {
+      this.db.exec("delete from records");
+      for (const r of data.rows)
+        this.db
+          .prepare("insert into records values(?,?,?,?,?,?)")
+          .run(r.id, r.kind, r.title, r.body, r.meta, r.at);
+    });
+  }
+}
