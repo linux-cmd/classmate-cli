@@ -1,3 +1,4 @@
+import { analytics, pace } from "./insights.js";
 import { sheet } from "./assessment.js";
 import { useEffect, useState, useRef } from "react";
 import { Box, Text, render, useWindowSize, useInput, useApp } from "ink";
@@ -70,6 +71,9 @@ const commands = [
   "import",
   "library",
   "study",
+  "website",
+  "passage",
+  "auto-research",
   "research",
   "lab",
   "speak",
@@ -244,7 +248,9 @@ export function App({ engine: e }: { engine: Engine }) {
   function tree() {
     const c = course(d);
     display(c.p.subject, c.outline, [
-      button("Continue recommended lesson", "/lesson"),
+      ...(c.next >= 0
+        ? [button("Continue recommended lesson", "/lesson")]
+        : []),
       action("Diagnostic assessment", () => begin("diagnostic")),
       ask("Adjust pace or deadline", "/adjust"),
       ...c.p.units.map((u, i) =>
@@ -462,17 +468,15 @@ export function App({ engine: e }: { engine: Engine }) {
       (active
         ? "\n" +
           bar(
-            active.p.units.length -
-              active.outline.split("[new]").length -
-              active.outline.split("[retry]").length +
-              2,
+            active.marks.filter((m) => m === "pass").length,
             active.p.units.length,
           ) +
           "   " +
           active.p.subject
         : "") +
       "\n" +
-      (d.list("goal")[0]?.body ?? "Learn anything. Master everything.");
+      (d.list("goal")[0]?.body ?? "Learn anything. Master everything.") +
+      (active ? "\n" + pace(d) : "");
     switch (index) {
       case 0:
         return {
@@ -534,6 +538,7 @@ export function App({ engine: e }: { engine: Engine }) {
           actions: [
             ask("Import a document", "/import", "Local file path"),
             ask("Search your library", "/search"),
+            ask("Import website", "/website", "Public HTTPS URL"),
             ask("Research a topic", "/research"),
             ask("Create a note", "/note"),
             ...records("document"),
@@ -543,13 +548,15 @@ export function App({ engine: e }: { engine: Engine }) {
       case 7:
         return {
           title,
-          body: knowledge(d),
+          body:
+            "Estimates use one prior success and miss · measured by skill below\n" +
+            knowledge(d),
           actions: [...courses(), ...records("attempt")],
         };
       case 8:
         return {
           title,
-          body: overview,
+          body: analytics(d),
           actions: [...papers(), ...records("attempt")],
         };
       default:
@@ -565,6 +572,10 @@ export function App({ engine: e }: { engine: Engine }) {
             button(
               "Toggle rewards",
               "/rewards " + (d.pref("rewards") === "off" ? "on" : "off"),
+            ),
+            button(
+              "Auto research · " + d.pref("research", "off"),
+              "/auto-research " + (d.pref("research") === "on" ? "off" : "on"),
             ),
             action("Encrypted backup", () => protect(false)),
             action("Restore encrypted backup", () => protect(true)),

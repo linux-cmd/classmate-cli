@@ -1,4 +1,4 @@
-﻿import test from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -59,7 +59,8 @@ test("mock Quick Learn streams, persists and recovers after restart", async () =
     e = new Engine(new Store(path), mock("Lift"));
   let seen = "";
   await e.run("How do airplanes fly?", undefined, (x) => (seen += x));
-  assert.equal(seen, "Lift");
+  assert.match(seen, /NASA Glenn/);
+  assert.match(seen, /generated explanation\nLift$/);
   e.db.db.close();
   const next = new Engine(new Store(path));
   assert.match(await next.run("/history"), /airplanes/);

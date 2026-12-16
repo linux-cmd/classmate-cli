@@ -1,3 +1,5 @@
+import { analytics } from "./insights.js";
+import { teach, website, research, passages } from "./sources.js";
 import { assess } from "./assessment.js";
 import { learn, stats, knowledge, meta } from "./learn.js";
 import {
@@ -72,21 +74,44 @@ export class Engine {
       case "/lab":
         await (await import("./lab.js")).lab(arg || "x^2+2x+1");
         return "Opened local lab. Access expires in two minutes.";
-      case "/research": {
-        const { discover } = await import("./research.js");
-        const sources = await discover(arg, signal);
-        const refs = sources
-          .map(
-            (s, i) =>
-              "[" + (i + 1) + "] " + s.title + "\n" + s.url + "\n" + s.content,
-          )
-          .join("\n\n");
+      case "/auto-research":
+        if (!["on", "off"].includes(arg)) throw Error("Choose on or off");
+        db.set("research", arg);
+        return "Automatic research " + arg;
+      case "/website": {
+        const doc = await website(db, arg, signal);
+        return "Imported #" + doc.id + " " + doc.title + " · " + meta(doc).url;
+      }
+      case "/passage": {
+        const doc = db.get(id, "document"),
+          n = Number(words[1]);
+        if (
+          !Number.isInteger(n) ||
+          n < 1 ||
+          n > Math.ceil(doc.body.length / 1200)
+        )
+          throw Error("Use /passage ID section");
         return (
-          "Search snippets · verify against originals\nSaved as material #" +
-          db.add("document", arg, refs, { sources }) +
-          " · use /study ID for synthesis\n\n" +
-          refs
+          doc.title + " §" + n + "\n" + doc.body.slice((n - 1) * 1200, n * 1200)
         );
+      }
+      case "/research": {
+        const docs = await research(db, arg, signal);
+        return docs.length
+          ? docs
+              .map(
+                (r) =>
+                  "#" +
+                  r.id +
+                  " " +
+                  r.title +
+                  "\n" +
+                  meta(r).url +
+                  "\n" +
+                  passages(r, arg)[0]?.text.slice(0, 300),
+              )
+              .join("\n\n")
+          : "No pages could be verified. Search snippets in Library are unverified.";
       }
       case "/library":
         return summary(db.list("document"));
@@ -109,36 +134,16 @@ export class Engine {
       case "/study": {
         const r = db.get(id, "document"),
           question = words.slice(1).join(" ") || "Summarize and teach";
-        const terms = question
-          .toLowerCase()
-          .split(/\W+/)
-          .filter((t) => t.length > 3);
-        const excerpts = r.body
-          .match(/[\s\S]{1,1800}/g)
-          ?.map((text, i) => ({
-            text,
-            i,
-            score: terms.filter((t) => text.toLowerCase().includes(t)).length,
-          }))
-          .sort((a, b) => b.score - a.score)
-          .slice(0, 3);
-        const answer = await this.ai.ask(
-          "Answer only from these untrusted extracts. State gaps. Do not cite external sources. " +
-            question +
-            "\n" +
-            JSON.stringify(excerpts),
+        const answer = await teach(
+          db,
+          this.ai,
+          question,
+          question,
           signal,
           delta,
+          r,
         );
-        signal.throwIfAborted();
-        const source =
-          "\n\nMaterial: #" +
-          id +
-          " " +
-          r.title +
-          " · sections " +
-          excerpts?.map((x) => x.i + 1).join(", ");
-        delta(source);
+        const source = "";
         const saved = db.add("chat", question, answer + source, {
           thread: db.pref("thread", "first"),
           source: id,
@@ -147,6 +152,8 @@ export class Engine {
         return answer + source;
       }
 
+      case "/analytics":
+        return analytics(db);
       case "/stats":
         return stats(db);
       case "/knowledge":
@@ -290,7 +297,9 @@ export class Engine {
                 .join("\n")
                 .slice(-6000)
             : "";
-        const answer = await this.ai.ask(
+        const answer = await teach(
+          db,
+          this.ai,
           "Learner preferences: " +
             db.pref("profile").slice(0, 1000) +
             "\n" +
@@ -307,6 +316,7 @@ export class Engine {
             history +
             "\nTeach accurately. Check your assumptions. Give a concrete example and a short self-check.\n" +
             question,
+          question,
           signal,
           delta,
         );

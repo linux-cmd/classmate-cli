@@ -1,4 +1,4 @@
-﻿import { z } from "zod";
+import { z } from "zod";
 const results = z.object({
   results: z.array(
     z.object({
@@ -32,8 +32,16 @@ export async function discover(
     throw Error("Local search unavailable");
   });
   if (!r.ok) throw Error("Search HTTP " + r.status + " · enable JSON output");
+  if (!r.body) throw Error("Empty search response");
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of r.body) {
+    size += chunk.length;
+    if (size > 1000000) throw Error("Search response too large");
+    chunks.push(Buffer.from(chunk));
+  }
   const hits = results
-    .parse(await r.json())
+    .parse(JSON.parse(Buffer.concat(chunks).toString("utf8")))
     .results.slice(0, 6)
     .map((s) => ({ ...s, content: s.content?.slice(0, 1000) ?? "" }));
   if (!hits.length) throw Error("No search results");

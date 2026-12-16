@@ -13,7 +13,17 @@ function tool(bin: string, args: string[], signal: AbortSignal, input = "") {
         windowsHide: true,
         timeout: 120000,
         maxBuffer: 8000000,
-        env: { ...process.env, PYTHONUTF8: "1" },
+        env: {
+          ...Object.fromEntries(
+            Object.entries(process.env).filter(([key]) =>
+              /^(path|systemroot|windir|temp|tmp|lang|home|userprofile|localappdata|appdata|programfiles|pathext|comspec|tessdata_prefix)$/i.test(
+                key,
+              ),
+            ),
+          ),
+          PYTHONUTF8: "1",
+          PYTHONNOUSERSITE: "1",
+        },
       },
       (err, out) =>
         err
@@ -36,9 +46,12 @@ export async function ingest(db: Store, path: string, signal: AbortSignal) {
   if (!info.isFile() || info.size > 25000000)
     throw Error("Choose a local file under 25 MB");
   let body = "";
-  if ([".txt", ".md", ".csv", ".srt", ".vtt", ".tsv"].includes(ext))
+  if (ext === ".html") {
+    const { extract } = await import("./sources.js");
+    body = extract(readFileSync(file, "utf8")).text;
+  } else if ([".txt", ".md", ".csv", ".srt", ".vtt", ".tsv"].includes(ext))
     body = readFileSync(file, "utf8");
-  else if ([".pdf", ".docx", ".pptx", ".xlsx", ".html"].includes(ext)) {
+  else if ([".pdf", ".docx", ".pptx", ".xlsx"].includes(ext)) {
     const converter = fileURLToPath(
       new URL(
         process.platform === "win32"
