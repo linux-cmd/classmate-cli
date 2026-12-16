@@ -1,4 +1,13 @@
-﻿# Changelog
+# Changelog
+
+## 0.2.0 · Intelligence & Interface
+
+- Menu-driven learning, guided course creation, interactive assessment review and compact terminal layouts.
+- Multiple lessons per unit, prerequisite-aware recommendations, advanced evidence requirements and deadline pacing.
+- Resumable exams and diagnostics with answer editing, flags, rubric checkpoints, calculated statistics items and topic reports.
+- Direct HTML ingestion, passage links, optional SearXNG lookup, eight lab views and provider diagnostics.
+- SQLite schema 2 indexes, encrypted exports and compatibility with previous plaintext learning backups.
+- Source distribution. See BUILD_STATUS.md for limits on verification, scoring and platform coverage.
 
 ## 0.1.0
 

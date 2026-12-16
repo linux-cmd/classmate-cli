@@ -1,4 +1,4 @@
-# ClassMate CLI
+# ClassMate CLI 0.2.0
 
 **Learn anything. Master everything.**
 
@@ -6,7 +6,9 @@
 
 A terminal study space for short explanations, longer courses and exam practice. Bring an eligible ChatGPT connection or run a model on your machine with Ollama. Your notebook, lessons, assessment evidence and review queue live in SQLite.
 
-[Terminal capture](docs/overview.txt) · [Release status](BUILD_STATUS.md) · [Architecture](docs/architecture.md) · [License boundaries](THIRD_PARTY_NOTICES.md)
+![ClassMate workspace with AP Statistics practice data](docs/overview.png)
+
+[Terminal text capture](docs/overview.txt) · [Release status](BUILD_STATUS.md) · [Architecture](docs/architecture.md) · [License boundaries](THIRD_PARTY_NOTICES.md)
 
 ## Install from source
 
@@ -22,13 +24,27 @@ On Windows PowerShell 5 run each step separately, using `npm.cmd run install:loc
 
 Launch **`classmate`** in an interactive terminal. Try `classmate.cmd` if PowerShell blocks script shims. For one-shot use try `classmate /stats` or `classmate "How do airplanes fly?"`. Run `npm unlink -g classmate-cli` to remove the link.
 
+## Upgrade from 0.1.0
+
+Export a backup outside the checkout before opening a valuable study database. If you have a clean checkout on main, use `git pull --ff-only` and `npm run install:local`. On first launch schema 2 adds indexes transactionally. The previous binary cannot open the upgraded file. The official connection and credential directory are unchanged.
+
 ## Connect
 
 - **Sign in with ChatGPT** using `/login`, then `/login consent`. Approve plan use in the browser. The app checks the sharing scope and sends a small verification request that uses your allowance. Identity alone is insufficient. Use `/status`, `/cloud` to verify and select a saved account, `/usage` to manage allowance, or `/logout` to disconnect. Reconnect with `/login consent`. You need a working OS credential store. No API key or paid API fallback.
 - **Ollama** users can start their local server, install a chat model, then enter `/ollama` or `/ollama http://127.0.0.1:11434`. Use `/models` and `/model NAME` or `/model auto`. Choose a locally installed model. ClassMate filters common cloud and embedding names.
-- **Offline** use `/offline` to stop selecting either provider. Review cards, reopen lessons, search materials and take notes. After a usage error, clear the retained input with Ctrl U before entering another command. Provider changes are explicit.
+- **Offline** use `/offline` to stop selecting either provider. Review cards, reopen lessons, search materials and take notes. After a usage error, choose whether to switch locally or continue offline. Use Settings → Test provider and models to check connectivity. Provider changes are explicit.
 
 ## First study session
+
+**No commands required.** Type a short question on Overview, or choose Learn → Build a path. The wizard asks about your goal, current knowledge, rigor, deadline, time and preferences. If you have imported a syllabus, enter its material ID. Pick a unit, open a lesson, then select an explanation style or start practice. Return to the curriculum to check dependencies, adjust constraints or skip familiar topics.
+
+![A curriculum generated during the live AP Statistics test](docs/curriculum.png)
+
+**Practice** offers diagnostic, practice and exam sessions. Choose 1–100 questions, a timer in minutes (zero for untimed), the course positions and a format. Use all for broad coverage, or repeat indices such as 1,1,2,3 to weight topics. Course positions refer to your generated path and may differ from school unit numbers. Choose answers, edit them, flag questions and navigate before confirming submission. Only practice has hints. Untimed diagnostics and practice can pause. Timers continue while closed and late answers are rejected. Reopen a session in Practice to resume generation, grading or review.
+
+Scores are unofficial practice results. Locally constructed mean, median and sample standard deviation items use recomputed keys. Other objective keys are model-generated. Rubric grades for essays, short answers, mathematical reasoning and FRQs are provisional. Check disputed items with your instructor or source.
+
+### Keyboard and one-shot examples
 
 Type a question in Overview. Use Tab or arrows to change sections, Ctrl K to filter commands and Enter to insert one. Esc returns to the section or cancels work. PgUp and PgDn scroll. Ctrl H and Ctrl L adjust the sidebar where supported. Ctrl C exits. A terminal of at least 100 × 28 is recommended.
 
@@ -45,10 +61,14 @@ Type a question in Overview. Use Tab or arrows to change sections, Ctrl K to fil
 /resume
 ```
 
-The example answer illustrates syntax. Choose your own answer from the generated options. Reading a lesson earns no credit. Each quiz creates one question. Use `/pending` to recover it. A missed answer creates a review card and keeps the topic in the study path. Check model-generated keys and provisional rubric scores against trusted material.
+The example answer illustrates syntax. Choose your own answer from the generated options. Reading a lesson earns no credit. The legacy /quiz shortcut creates one question. Use `/pending` to recover it. A missed answer creates a review card and keeps the topic in the study path. Check model-generated keys and provisional rubric scores against trusted material.
 
 | Goal | Commands |
 | --- | --- |
+| Take a timed exam | `/test exam 12 1800 all mixed` (seconds), `/respond B`, `/jump 2`, `/flag`, `/submit` |
+| Resume a session | `/papers`, `/paper ID`, `/pause`, `/clue` in practice |
+| Check readiness | `/test diagnostic 5 0 all mixed`, `/analytics`, `/adjust advanced by 2027-06-01` |
+| Read the second lesson in unit one | `/lesson 1.2` |
 | Get a quick explanation | `/quick How do airplanes fly in steady flight?`, `/ask Show an analogy`, `/new` |
 | Prepare for an exam | `/exam AP Statistics Units 1–3, one week`, `/quiz 1 MCQ 90s`, `/quiz 2 numeric`, `/quiz 3 FRQ` |
 | Learn by building | `/project Learn circuits by making a timer`, `/lesson 1 practical walkthrough` |
@@ -62,15 +82,16 @@ Record IDs come from lists. Omit the # when opening a record. Unit numbers in /l
 
 ## Materials and tools
 
-Import a local file with `/import path`. Use `/library` to find its ID. Try `/study 7 What should I practice?` or `/exam #7 Cover this syllabus in ten days`. The # prefix here identifies a syllabus. For long documents, study selects up to three 1,800-character passages by keyword overlap. Courses use the opening excerpt. Check source coverage manually.
+Import a local file with `/import path`. Use `/library` to find its ID. Try `/study 7 What should I practice?` or `/exam #7 Cover this syllabus in ten days`. The # prefix here identifies a syllabus. The app selects 1,200-character passages by keyword relevance and samples across the document. Open a cited passage using /passage ID NUMBER. References identify retrieved evidence. Model judgments about support can be wrong.
 
 - UTF-8 TXT, Markdown, CSV, TSV, SRT and VTT work directly. The file limit is 25 MB.
 - For PDF, DOCX, PPTX, XLSX and saved HTML, install `python -m pip install "markitdown[pdf,docx,pptx,xlsx]==0.1.10"` in an activated environment. ClassMate also detects a checkout-local `.converters` virtual environment. PNG and JPEG require Tesseract on PATH. Use trusted files and converters. Scanned PDFs may need separate OCR.
-- For search set `CLASSMATE_SEARXNG` to a loopback SearXNG instance with JSON enabled. `/research query` saves result URLs and snippets. The search engine can forward queries upstream. Use /study on the result for generated commentary.
-- `/lab x^2+2x+1` opens a local KaTeX preview plus a separate adjustable quadratic demo. The preview accepts TeX. The graph always uses the demo equation. The server expires after two minutes.
+- Import a public HTTPS page with /website URL. Direct HTML responses only, up to 1.5 MB. Redirects and private destinations are rejected.
+- For search set `CLASSMATE_SEARXNG` to a loopback SearXNG instance with JSON enabled. `/research query` saves result URLs and snippets. The search engine can forward queries upstream. ClassMate also attempts to fetch up to three public result pages. Use /study on a page for synthesis. Enable automatic lookup in Settings only if you consent to forwarding relevant queries. It defaults off.
+- `/lab x^2+2x+1` opens a local KaTeX preview plus a separate adjustable quadratic demo. The preview accepts TeX. The graph uses the demo equation. Laboratory also offers sine waves, normal density, histograms, a unit circle, damped oscillations, a linked prerequisite map and document previews. Try /visual histogram 2 3 3 7 9. Lesson suggestions open only after selection. The server expires after two minutes.
 - `/speak ID` reads up to 1,600 characters via Windows Speech, macOS say or espeak-ng. On Windows, `/listen` requests one utterance and pre-fills a tutor question for review before submission.
 
-![Local equation lab with an adjustable quadratic curve](docs/lab.png)
+![Local normal distribution lab with an adjustable standard deviation](docs/lab.png)
 
 ## Privacy and recovery
 
@@ -78,7 +99,7 @@ The database under `~/.classmate/study.db` and JSON backups contain **unencrypte
 
 AI actions can send prompts, profile, recent conversation, lesson excerpts, assessment evidence and selected material to your chosen provider. Changing providers can carry that context across. Use a separate study directory to isolate subjects. Imported text can mislead a model. Model output never runs as host code.
 
-Use `/backup new-file.json` outside the repository. Export refuses to overwrite a file. `/restore REPLACE file.json` replaces study data after validation and resets provider selection. Only restore trusted exports. Use `/delete ID DELETE` for individual notes, chats, documents, goals or cards. Derived records remain. `/erase DELETE ALL LEARNING DATA` clears the current database. Sign out separately. Backups remain on disk.
+Use Settings → Encrypted backup and choose a unique passphrase of at least 12 characters. Keep the passphrase separately. Restore through Settings. There is no recovery for a forgotten passphrase. For legacy plaintext export use `/backup new-file.json` outside the repository. Export refuses to overwrite a file. `/restore REPLACE file.json` replaces study data after validation and resets provider selection. Only restore trusted exports. Use `/delete ID DELETE` for individual notes, chats, documents, goals or cards. Derived records remain. `/erase DELETE ALL LEARNING DATA` clears the current database. Sign out separately. Backups remain on disk.
 
 ## Develop
 
