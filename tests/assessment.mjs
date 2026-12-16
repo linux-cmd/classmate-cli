@@ -1,4 +1,5 @@
-﻿import test from "node:test";
+import { graph } from "../dist/studio.js";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -143,4 +144,83 @@ test("reject ambiguous options and impossible keys, recompute statistics", () =>
   assert.throws(() => verify({ ...q, choices: ["A", " a "] }, 1));
   assert.throws(() => verify({ ...q, answer: "Z" }, 1));
   assert.equal(verify(numeric, 1).answer, "4");
+});
+
+test("Fusion prerequisites and deterministic derivative key", () => {
+  const db = new Store();
+  create(db, "Fusion");
+  const nodes = graph(db, false);
+  assert.deepEqual(nodes[1].requires, [nodes[0].id]);
+  assert.equal(nodes[0].status, "Unstudied");
+  const derivative = verify(
+    {
+      ...q,
+      type: "reasoning",
+      choices: [],
+      calculation: "derivative",
+      values: [7, -2, 0, 4],
+    },
+    1,
+  );
+  assert.equal(derivative.answer, "12*x^2 - 2");
+  assert.equal(derivative.verified, true);
+});
+test("100-question timed AP fixture checkpoints, resumes and grades only once", async () => {
+  const path = temp();
+  let db = new Store(path);
+  create(db);
+  let n = 0,
+    interrupt = true;
+  const ai = {
+    ask: async () => {
+      if (n === 10 && interrupt) {
+        interrupt = false;
+        throw Error("fixture interruption");
+      }
+      return JSON.stringify({
+        questions: Array.from({ length: 5 }, () => ({
+          ...q,
+          question: "Survey " + ++n + ": " + q.question,
+        })),
+      });
+    },
+  };
+  let engine = new Engine(db, ai);
+  await assert.rejects(
+    engine.run("/test exam 100 3600 all MCQ"),
+    /interruption/,
+  );
+  assert.equal(sheet(db).m.items.length, 10);
+  await engine.run("/paper");
+  assert.equal(n, 100);
+  const deadline = sheet(db).m.deadline;
+  assert.ok(deadline > Date.now());
+  await engine.run("/flag");
+  await engine.run("/respond A");
+  for (let i = 1; i <= 100; i++) {
+    if (i === 51) {
+      db.db.close();
+      db = new Store(path);
+      engine = new Engine(db, ai);
+      await engine.run("/paper");
+      const m = sheet(db).m;
+      assert.equal(m.deadline, deadline);
+      assert.ok(m.items[0].flag);
+      assert.equal(m.edits.length, 51);
+    }
+    await engine.run("/jump " + i);
+    await engine.run("/respond B");
+  }
+  const result = await engine.run("/submit");
+  assert.match(result, /100%/);
+  assert.equal(db.list("attempt").length, 100);
+  const stats = await engine.run("/stats");
+  assert.equal(await engine.run("/submit"), result);
+  assert.equal(await engine.run("/stats"), stats);
+  const backup = temp();
+  db.backup(backup, "long-test-secret");
+  const restored = new Store();
+  restored.restore(backup, "long-test-secret");
+  assert.equal(sheet(restored).m.status, "complete");
+  assert.equal(restored.list("attempt").length, 100);
 });

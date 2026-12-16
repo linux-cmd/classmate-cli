@@ -3,11 +3,13 @@
   "version": "0.2.0",
   "description": "Learn anything. Master everything. A local-first terminal learning environment.",
   "scripts": {
-    "build": "node setup.mjs && tsc",
+    "build": "node setup.mjs && tsc && node studio/build.mjs",
     "start": "node dist/main.js",
     "test": "node --test tests/*.mjs",
-    "check": "tsc --noEmit && oxlint src",
-    "install:local": "npm ci && npm run build && npm link --offline"
+    "check": "tsc --noEmit && tsc -p studio && oxlint src studio",
+    "install:local": "npm ci && npm run build && npm link --offline",
+    "test:studio": "node studio/verify.mjs",
+    "setup:studio": "node setup-studio.mjs"
   },
   "keywords": [],
   "author": "",
@@ -23,6 +25,7 @@
     "codemirror": "6.0.2",
     "cytoscape": "3.35.1",
     "esbuild": "0.28.2",
+    "fraction.js": "5.3.4",
     "ink": "^8.0.0",
     "ipaddr.js": "^2.5.0",
     "jose": "^6.3.1",
@@ -48,6 +51,7 @@
     "@types/react": "^19.3.4",
     "ink-testing-library": "^4.0.0",
     "oxlint": "^1.98.0",
+    "playwright-core": "1.66.0",
     "prettier": "^3.10.3",
     "typescript": "^7.0.2"
   },

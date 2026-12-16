@@ -1,3 +1,4 @@
+import { manage } from "./studio.js";
 import { visual, type Template } from "./templates.js";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
@@ -30,7 +31,7 @@ export async function lab(
     maxSize: 12,
     throwOnError: true,
   });
-  const { html: panel, demo } = visual(spec);
+  const { html: panel, demo } = formula ? { html: "", demo: "" } : visual(spec);
   const html = `<!doctype html><meta charset=utf-8><title>ClassMate · Laboratory</title><link rel="stylesheet" href="math.css"><style>body{margin:6vh auto;width:min(90%,880px);font:18px system-ui;background:#18191c;color:#eee}small{letter-spacing:.2em}section{background:#26272b;padding:20px;overflow:auto;margin:24px 0}output{margin-left:16px}#graph{height:450px}input{width:60%;accent-color:white}</style><small>CLASSMATE / LABORATORY</small>${expression ? "<section>" + math + "</section>" : ""}${panel}`;
   let host = "";
   const server = createServer((req, res) => {
@@ -46,6 +47,7 @@ export async function lab(
       (req.headers.origin && req.headers.origin !== "http://" + host)
     )
       return reject();
+    managed.touch();
     const file = path.slice(prefix.length);
     res.setHeader(
       "Content-Security-Policy",
@@ -79,8 +81,7 @@ export async function lab(
   if (!addr || typeof addr === "string") throw Error("No local port");
   host = "127.0.0.1:" + addr.port;
   const url = "http://" + host + prefix;
-  const timer = setTimeout(() => server.close(), 120000);
-  timer.unref();
+  const managed = manage(server, 120000);
   if (launch) {
     try {
       await open(url);

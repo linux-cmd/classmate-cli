@@ -82,7 +82,26 @@ export async function ingest(db: Store, path: string, signal: AbortSignal) {
     " · /study ID question"
   );
 }
-export function speech(text: string, signal: AbortSignal) {
+export function voices(signal: AbortSignal) {
+  if (process.platform !== "win32")
+    throw Error("Voice selection requires Windows Speech");
+  return tool(
+    "powershell.exe",
+    [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).GetInstalledVoices() | ForEach-Object { $_.VoiceInfo.Name }",
+    ],
+    signal,
+  );
+}
+export function speech(
+  text: string,
+  signal: AbortSignal,
+  rate = 0,
+  voice = "",
+) {
   if (process.platform === "win32")
     return tool(
       "powershell.exe",
@@ -90,10 +109,10 @@ export function speech(text: string, signal: AbortSignal) {
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "Add-Type -AssemblyName System.Speech; $voice=New-Object System.Speech.Synthesis.SpeechSynthesizer; $voice.Speak([Console]::In.ReadToEnd())",
+        "Add-Type -AssemblyName System.Speech; $voice=New-Object System.Speech.Synthesis.SpeechSynthesizer; [Console]::InputEncoding=[Text.UTF8Encoding]::new($false); $argsData=ConvertFrom-Json -InputObject ([Console]::In.ReadToEnd()); if ($argsData.voice) {$voice.SelectVoice($argsData.voice)}; $voice.Rate=[int]$argsData.rate; $voice.Speak($argsData.text)",
       ],
       signal,
-      text,
+      JSON.stringify({ text, voice, rate }),
     );
   return tool(
     process.platform === "darwin" ? "say" : "espeak-ng",

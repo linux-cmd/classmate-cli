@@ -1,3 +1,7 @@
+# 0.3 Interactive Learning · in validation
+
+Baseline e86f2ab passed build, check and 27 tests. Terminal formatting checkpoint 17a4b61 added six regressions. Studio uses opt-in local Pyodide, numeric AST exercises and SymPy. No schema change. Build, strict terminal and browser checks, 39 Windows tests and five Chrome scenarios passed. Installation, live account and final release checks pending.
+
 # ClassMate CLI 0.2.0 · Intelligence & Interface
 
 ## Verified

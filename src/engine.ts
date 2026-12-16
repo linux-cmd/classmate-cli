@@ -1,3 +1,5 @@
+import { studio, stopLabs, installed } from "./studio.js";
+import { calculate, compare, polynomial, expression } from "./math.js";
 import { template, kinds } from "./templates.js";
 import { analytics } from "./insights.js";
 import { teach, website, research, passages } from "./sources.js";
@@ -15,6 +17,7 @@ export const summary = (rows: Row[]) =>
   rows.map((r) => "#" + r.id + "  " + r.title.slice(0, 85)).join("\n") ||
   "Nothing here yet.";
 export class Engine {
+  selection?: { course: number; unit: number };
   constructor(
     public db: Store,
     private custom?: Provider,
@@ -71,7 +74,93 @@ export class Engine {
           "/profile your background, goals, preferred pace and learning style",
         );
       case "/commands":
-        return "ClassMate CLI · Learn anything. Master everything.\nConnect   /login   /cloud   /ollama   /models   /status   /offline\nStudy     /profile   /quick topic   /deep topic   /exam topic   /project topic\nLearn     /resume ID   /lesson 1   /ask question   /save   /lessons\nExam      /test exam 5 600 all MCQ   /respond A   /jump 2   /submit   /papers\nPractice  /quiz 1 MCQ   /hint   /answer A   /review   /flip   /rate 3\nLibrary   /import path   /study ID question   /note text   /search term\nProgress  /knowledge   /stats   /goal text   /history   /open ID\nCtrl K finds commands in the full-screen app.";
+        return "ClassMate CLI · Learn anything. Master everything.\nConnect   /login   /cloud   /ollama   /models   /status   /offline\nStudy     /profile   /quick topic   /deep topic   /exam topic   /project topic\nLearn     /resume ID   /lesson 1   /ask question   /save   /lessons\nExam      /test exam 5 600 all MCQ   /respond A   /jump 2   /submit   /papers\nPractice  /quiz 1 MCQ   /hint   /answer A   /review   /flip   /rate 3\nLibrary   /import path   /study ID question   /note text   /search term\nProgress  /knowledge   /stats   /goal text   /history   /open ID\nStudio    /math   /calc diff x^2   /prove x^2 | 2*x   /simulate sampling   /explore   /python statistics   /close   /capabilities\nCtrl K finds commands in the full-screen app.";
+      case "/focus": {
+        const target = this.selection;
+        if (!target) throw Error("Choose Send to terminal on a concept first.");
+        const c = course(db, target.course);
+        if (!c.p.units[target.unit - 1]) throw Error("Concept unavailable");
+        await this.run("/resume " + target.course, signal);
+        return c.p.units[target.unit - 1].concept;
+      }
+      case "/close":
+        stopLabs();
+        return "Laboratories closed";
+      case "/capabilities":
+        return (
+          "Polynomial arithmetic, graphing and simulations · built in\nSymPy and constrained Python · " +
+          (installed()
+            ? "installed"
+            : "run npm run setup:studio in the checkout, then reopen") +
+          "\nSpeech · " +
+          (process.platform === "win32"
+            ? "Windows default microphone and system voices (device permissions required)"
+            : "Text fallback · playback requires say or espeak-ng") +
+          "\nOffice and PDF · MarkItDown   OCR · Tesseract"
+        );
+      case "/calc":
+        return "Exact polynomial over the reals · " + calculate(arg);
+      case "/prove": {
+        const [source, answer] = arg.split("|").map((v) => v.trim());
+        if (!source) throw Error("Enter a polynomial in x");
+        const expected = calculate("diff " + source);
+        if (!answer) {
+          polynomial(expression(source));
+          db.set("practiceExpression", source);
+          return (
+            "Differentiate " +
+            source +
+            " over the reals. Enter your polynomial answer."
+          );
+        }
+        const correct = compare(expected, answer);
+        if (correct === undefined)
+          return "Inconclusive. Use a polynomial with constant nonzero denominators. No score recorded.";
+        const prompt = "derivative " + calculate(source);
+        db.transaction(() => {
+          const repeat = db
+            .list("attempt")
+            .some((r) => meta(r).prompt === prompt && meta(r).xp > 0);
+          db.add(
+            "attempt",
+            "calculus / polynomial derivatives",
+            source + " → " + answer + " · expected " + expected,
+            {
+              skill: "application",
+              score: Number(correct),
+              xp: correct && !repeat ? 10 : 0,
+              prompt,
+              verification: "exact polynomial",
+            },
+          );
+        });
+        return (
+          (correct ? "Symbolically equivalent" : "Different polynomial") +
+          " · derivative " +
+          expected
+        );
+      }
+      case "/math":
+      case "/simulate":
+      case "/python":
+      case "/explore":
+      case "/program": {
+        const note = cmd === "/program" ? db.get(id, "note") : undefined;
+        const spec = note
+          ? { mode: "python", id: meta(note).exercise, code: note.body }
+          : cmd === "/math"
+            ? { mode: "math", input: arg || "x^2-5*x+6" }
+            : cmd === "/simulate"
+              ? { mode: "simulation", id: arg || "projectile" }
+              : cmd === "/python"
+                ? { mode: "python", id: arg || "statistics" }
+                : { mode: "graph", global: arg === "global" };
+        if (cmd === "/explore") this.selection = undefined;
+        await studio(db, spec, true, 900000, (target) => {
+          this.selection = target;
+        });
+        return "Studio open · 15 min idle limit. Save to notes to continue here.";
+      }
       case "/visual": {
         const spec =
           arg === "knowledge"
@@ -100,7 +189,15 @@ export class Engine {
         return "Opened local visualization for two minutes";
       }
       case "/lab":
-        await (await import("./lab.js")).lab(arg || "x^2+2x+1");
+        if (arg && !arg.includes("\\")) {
+          try {
+            expression(arg);
+            return this.run("/math " + arg, signal, delta);
+          } catch {
+            /* use TeX preview */
+          }
+        }
+        await (await import("./lab.js")).lab(arg);
         return "Opened local lab. Access expires in two minutes.";
       case "/auto-research":
         if (!["on", "off"].includes(arg)) throw Error("Choose on or off");
@@ -145,13 +242,32 @@ export class Engine {
         return summary(db.list("document"));
       case "/import":
         return (await import("./materials.js")).ingest(db, arg, signal);
+      case "/voices":
+        return (await import("./materials.js")).voices(signal);
+      case "/voice":
+        if (
+          arg !== "default" &&
+          !(await this.run("/voices", signal)).split(/\r?\n/).includes(arg)
+        )
+          throw Error("Choose an installed voice");
+        db.set("voice", arg === "default" ? "" : arg);
+        return "Voice " + arg;
+      case "/rate-voice":
+        if (!Number.isInteger(id) || id < -5 || id > 5)
+          throw Error("Choose -5 to 5");
+        db.set("voiceRate", String(id));
+        return "Speech rate " + id;
       case "/speak":
         await (
           await import("./materials.js")
         ).speech(
-          db.get(id || Number(db.pref("last")))?.body.slice(0, 1600) ||
-            "ClassMate",
+          db
+            .get(id || Number(db.pref("last")))
+            ?.body.replace(/\[\[(?:activity|lab):.{1,1100}?\]\]/g, "")
+            .slice(0, 1600) || "ClassMate",
           signal,
+          Number(db.pref("voiceRate", "0")),
+          db.pref("voice"),
         );
         return "Read aloud complete";
       case "/listen":

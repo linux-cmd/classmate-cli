@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { stopLabs } from "./studio.js";
 import { formatContent } from "./format.js";
 import { stripVTControlCharacters as clean } from "node:util";
 import { mkdirSync } from "node:fs";
@@ -16,7 +17,10 @@ if (!command && process.stdin.isTTY) {
   (await import("./ui.js")).launch(engine);
 } else {
   const controller = new AbortController();
-  process.once("SIGINT", () => controller.abort());
+  process.once("SIGINT", () => {
+    controller.abort();
+    stopLabs();
+  });
   try {
     const answer = await engine.run(command || "/history", controller.signal);
     const content =
@@ -25,7 +29,7 @@ if (!command && process.stdin.isTTY) {
     console.log(
       content
         ? formatContent(
-            answer,
+            answer.replace(/\[\[activity:.{1,1100}?\]\]/g, ""),
             Math.max(20, (process.stdout.columns ?? 100) - 2),
           ).lines.join("\n")
         : clean(answer),

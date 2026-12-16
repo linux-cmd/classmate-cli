@@ -476,7 +476,7 @@ export async function learn(
                 : "Start with a concrete analogy.") +
           "\nTeach one focused lesson, adapting to mistakes. Include a worked example or demonstration and a check. " +
           context +
-          "\nIf a visualization is relevant, end with exactly one optional marker [[lab:normal]], [[lab:histogram]], [[lab:oscillator]], [[lab:circle]], [[lab:quadratic]] or [[lab:sine]]. Never include programs.\nStyle: " +
+          "\nNever include programs unless specifically requested.\nStyle: " +
           tail,
         u.concept,
         signal,

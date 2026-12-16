@@ -1,5 +1,12 @@
+import { calculate, compare } from "./math.js";
 import { z } from "zod";
-import { mean, median, sampleStandardDeviation } from "simple-statistics";
+import {
+  mean,
+  median,
+  sampleStandardDeviation,
+  sampleVariance,
+  sum,
+} from "simple-statistics";
 import { course, meta, key, card } from "./learn.js";
 import type { Store, Row } from "./store.js";
 import type { Provider } from "./provider.js";
@@ -13,7 +20,16 @@ const question = z.object({
   hint: short,
   explanation: short,
   rubric: short,
-  calculation: z.enum(["none", "mean", "median", "sample SD"]),
+  calculation: z.enum([
+    "none",
+    "mean",
+    "median",
+    "sample SD",
+    "sample variance",
+    "sum",
+    "range",
+    "derivative",
+  ]),
   values: z.array(z.number().min(-1e8).max(1e8)).max(30),
 });
 const review = z.object({
@@ -64,13 +80,35 @@ export function verify(raw: unknown, unit: number): Q {
     )
       throw Error("Ambiguous choices or invalid key");
   } else if (q.choices.length) throw Error("Unexpected choices");
-  if (q.type === "numeric") {
+  if (q.calculation === "derivative") {
+    if (
+      q.type !== "reasoning" ||
+      q.values.length < 2 ||
+      q.values.length > 9 ||
+      q.values.some((v) => !Number.isSafeInteger(v))
+    )
+      throw Error("Use integer polynomial coefficients");
+    const input = q.values.map((v, i) => v + (i ? "*x^" + i : "")).join("+");
+    q.question =
+      "Differentiate " +
+      calculate(input) +
+      " over the reals. Give a polynomial.";
+    q.answer = calculate("diff " + input);
+    q.explanation = "Exact power rule applied to each coefficient.";
+    q.hint =
+      "Reduce each positive exponent by one and multiply by its original value.";
+    q.rubric = "Exact polynomial identity";
+    verified = true;
+  } else if (q.type === "numeric") {
     if (q.calculation !== "none") {
       if (q.values.length < 2) throw Error("Missing data for calculation");
       const answer = {
         mean: mean,
         median,
         "sample SD": sampleStandardDeviation,
+        "sample variance": sampleVariance,
+        sum,
+        range: (a: number[]) => Math.max(...a) - Math.min(...a),
       }[q.calculation](q.values);
       q.question =
         "Compute the " +
@@ -86,7 +124,11 @@ export function verify(raw: unknown, unit: number): Q {
           ? "Order the observations first."
           : q.calculation === "mean"
             ? "Divide the sum by the count."
-            : "Use n − 1 in the variance denominator.";
+            : q.calculation === "sum"
+              ? "Add the observations."
+              : q.calculation === "range"
+                ? "Compare extremes."
+                : "Use n − 1 in the variance denominator.";
       verified = true;
     }
     if (!numberPattern.test(q.answer) || !Number.isFinite(Number(q.answer)))
@@ -104,7 +146,9 @@ export function checkSession(r: Row, db: Store) {
       (q, i) =>
         q.unit !== m.topics[i] ||
         verify(q, q.unit).answer !== q.answer ||
-        q.verified !== (q.type === "numeric" && q.calculation !== "none") ||
+        q.verified !==
+          (q.calculation === "derivative" ||
+            (q.type === "numeric" && q.calculation !== "none")) ||
         (m.status === "complete" && !q.grade),
     ) ||
     m.cursor >= m.topics.length ||
@@ -207,7 +251,9 @@ function report(m: Session) {
         pct(q.grade!.score) +
         "\n" +
         (q.verified
-          ? "Calculated"
+          ? q.calculation === "derivative"
+            ? "Exact polynomial key"
+            : "Calculated"
           : q.type === "MCQ" || q.type === "numeric"
             ? "Unverified key"
             : "Provisional AI rubric" +
@@ -346,7 +392,7 @@ export async function assess(
           ) +
           ". Format " +
           m.format +
-          ". Include one valid answer per question. MCQ choices unlettered, answer single uppercase letter. Otherwise choices []. Numeric answer plain number. For basic statistics computation provide calculation and values. Otherwise calculation none, values []. No solution in prompt. For subjective answers supply explicit rubric and reference answer. Avoid these: " +
+          ". Include one valid answer per question. MCQ choices unlettered, answer single uppercase letter. Otherwise choices []. Numeric answer plain number. For basic statistics computation provide calculation and values. For a polynomial derivative use reasoning, calculation derivative, and 2-9 integer coefficients in ascending powers. Otherwise calculation none, values []. No solution in prompt. For subjective answers supply explicit rubric and reference answer. Avoid these: " +
           m.items
             .slice(-8)
             .map((q) => q.question.slice(0, 100))
@@ -382,7 +428,19 @@ export async function assess(
       if (q.grade) continue;
       const a = q.response.trim();
       if (!a) q.grade = { score: 0, feedback: "Unanswered", uncertain: false };
-      else if (q.type === "MCQ" || q.type === "numeric") {
+      else if (q.calculation === "derivative") {
+        const same = compare(q.answer, a);
+        q.grade = {
+          score: Number(same === true),
+          feedback:
+            same === undefined
+              ? "Inconclusive · unsupported expression (no credit)"
+              : same
+                ? "Symbolically equivalent"
+                : "Not equivalent over all real x",
+          uncertain: same === undefined,
+        };
+      } else if (q.type === "MCQ" || q.type === "numeric") {
         const ok =
           q.type === "MCQ"
             ? a.toUpperCase() === q.answer ||
@@ -411,6 +469,7 @@ export async function assess(
       m.status = "complete";
       save(body);
       for (const [i, q] of m.items.entries()) {
+        if (q.calculation === "derivative" && q.grade?.uncertain) continue;
         const concept = key(p, q.unit - 1),
           score = q.grade!.score,
           prompt = norm(q.question);

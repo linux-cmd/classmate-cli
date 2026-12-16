@@ -1,3 +1,4 @@
+import { invitation } from "./activities.js";
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import { resolve4 } from "node:dns/promises";
 import { get } from "node:https";
@@ -277,6 +278,8 @@ export async function teach(
   if (prefix) delta(prefix);
   const request =
     prompt +
+    "\n" +
+    invitation +
     "\n" +
     guard +
     "\nDo not invent sources, quotations, paper titles, URLs or citations." +

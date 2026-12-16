@@ -1,3 +1,12 @@
+import { capture } from "./voice.js";
+import {
+  suggested,
+  command,
+  experiments,
+  models,
+  exercises,
+} from "./activities.js";
+import { stopLabs } from "./studio.js";
 import { formatContent, stablePrefix, unicodeMath } from "./format.js";
 import { useMemo } from "react";
 import { kinds } from "./templates.js";
@@ -36,6 +45,14 @@ const commands = [
   "respond",
   "submit",
   "adjust",
+  "math",
+  "python",
+  "simulate",
+  "explore",
+  "close",
+  "calc",
+  "prove",
+  "capabilities",
   "quick",
   "deep",
   "exam",
@@ -382,6 +399,134 @@ export function App({ engine: e }: { engine: Engine }) {
     button("Bookmark in notebook", "/save"),
     button("Read aloud", "/speak"),
   ];
+  const endCapture = useRef<null | (() => void)>(null);
+  async function recordVoice() {
+    const ac = new AbortController();
+    controller.current = ac;
+    work(true);
+    display(
+      "Recording · Windows default microphone",
+      "Enter stops recording · Esc cancels. Maximum 40 seconds. Review your transcript before sending.",
+    );
+    try {
+      const transcript = await capture(ac.signal, (fn) => {
+        endCapture.current = fn;
+      });
+      if (!transcript) throw Error("No speech recognized. Try again or type.");
+      display(
+        "Voice Tutor",
+        "Edit your transcript. Enter sends it to " +
+          e.name +
+          ". Esc discards it.",
+      );
+      type(transcript);
+    } catch (err) {
+      display(
+        "Voice Tutor",
+        ac.signal.aborted ? "Recording cancelled" : failure(err),
+        [tutor],
+      );
+    } finally {
+      controller.current = null;
+      endCapture.current = null;
+      work(false);
+    }
+  }
+  function voiceTools() {
+    return [
+      ...(process.platform === "win32"
+        ? [
+            action(
+              "Start recording · default microphone",
+              () => void recordVoice(),
+            ),
+          ]
+        : []),
+      tutor,
+      button("Read latest response", "/speak"),
+      ...(process.platform === "win32"
+        ? [
+            button("Choose voice", "/voices"),
+            ask("Speech rate", "/rate-voice", "Windows speech speed · −5 to 5"),
+          ]
+        : []),
+    ];
+  }
+  function openTools(body: string) {
+    const a = suggested(body);
+    return [
+      ...(a
+        ? [
+            action("Suggested · " + a.objective, () =>
+              display(
+                a.concept,
+                a.explanation +
+                  (a.expected ? "\nExpected · " + a.expected : ""),
+                [button("Open " + a.parameters.type, command(a))],
+              ),
+            ),
+          ]
+        : []),
+      action("Mathematics Studio", mathMenu),
+      action("Simulation Studio", simMenu),
+    ];
+  }
+  function mathMenu() {
+    display(
+      "Mathematics Studio",
+      "Use x, real arithmetic and integer powers 1–12. Open SymPy for equations, functions, calculus and determinants.",
+      [
+        button("Solve and plot a quadratic", "/math"),
+        ask("Explore an expression", "/math", "For example x^2-5*x+6"),
+        ask(
+          "Exact polynomial calculation",
+          "/calc",
+          "Enter (x+2)^2 or diff x^3",
+        ),
+        ask(
+          "Derivative practice",
+          "/prove",
+          "Enter a polynomial to differentiate",
+        ),
+        ...d
+          .list("note")
+          .filter((r) => meta(r).studio === "math")
+          .map((r) =>
+            button(
+              "Review #" + r.id + " · " + r.body.slice(0, 48),
+              "/open " + r.id,
+            ),
+          ),
+      ],
+    );
+  }
+  function simMenu() {
+    display(
+      "Simulation Studio",
+      "Select a model to change parameters and compare curves.",
+      experiments.map((id) =>
+        button(id + "   " + models[id].goal, "/simulate " + id),
+      ),
+    );
+  }
+  function programMenu() {
+    display(
+      "Programming Studio",
+      "Constrained Python · local Pyodide exercises with starter code and tests.",
+      [
+        ...exercises.map((id) => button("Practice " + id, "/python " + id)),
+        ...d
+          .list("note")
+          .filter((r) => meta(r).studio === "python")
+          .map((r) =>
+            button(
+              "Reopen #" + r.id + " · " + meta(r).exercise,
+              "/program " + r.id,
+            ),
+          ),
+      ],
+    );
+  }
   function connect() {
     return [
       action("Sign in with ChatGPT", () =>
@@ -626,6 +771,23 @@ export function App({ engine: e }: { engine: Engine }) {
           title,
           body: "Explore mathematics in a local browser window.",
           actions: [
+            action("Mathematics Studio", mathMenu),
+            action("Programming Studio", programMenu),
+            action("Simulation Studio", simMenu),
+            action("Knowledge Explorer", () =>
+              display("Concepts", "Explore the course or all subjects.", [
+                button("Course", "/explore course"),
+                button("Global", "/explore global"),
+              ]),
+            ),
+            action("Voice Tutor", () =>
+              display(
+                "Voice Tutor",
+                "Record a question or type. Nothing is sent until you confirm.",
+                voiceTools(),
+              ),
+            ),
+            button("Close laboratory sessions", "/close"),
             ask("Preview an equation", "/lab", "Enter TeX"),
             ...kinds.map((k) => button("Explore " + k, "/visual " + k)),
             ...(active
@@ -672,6 +834,7 @@ export function App({ engine: e }: { engine: Engine }) {
           body: "Selected   " + e.name + "   /   " + d.pref("model", "auto"),
           actions: [
             ...connect(),
+            button("Studio dependency status", "/capabilities"),
             ...["dark", "light", "oled"].map((t) =>
               button("Appearance   " + t, "/theme " + t),
             ),
@@ -693,6 +856,7 @@ export function App({ engine: e }: { engine: Engine }) {
   async function run(value: string) {
     if (!value) return;
     if (value === "/quit") {
+      stopLabs();
       exit();
       return;
     }
@@ -700,7 +864,12 @@ export function App({ engine: e }: { engine: Engine }) {
     const ac = new AbortController();
     controller.current = ac;
     work(true);
-    display("Working", "Preparing…");
+    display(
+      "Working",
+      value.startsWith("/speak")
+        ? "Playing local speech · Esc stops"
+        : "Preparing…",
+    );
     let text = "";
     try {
       const result = await e.run(value, ac.signal, (x) => {
@@ -733,6 +902,62 @@ export function App({ engine: e }: { engine: Engine }) {
         )
       )
         return tree();
+      if (verb === "/voices")
+        return display(
+          "Installed voices",
+          "Windows Speech",
+          ["default", ...result.split(/\r?\n/)].map((v) =>
+            button(v, "/voice " + v),
+          ),
+        );
+      if (verb === "/calc")
+        return display("Exact result", result, [
+          button("Save to notes", "/note " + value.slice(6) + " → " + result),
+          button(
+            "Ask for an AI explanation",
+            "/ask Explain this calculation: " + value.slice(6) + " → " + result,
+          ),
+          button(
+            "Related derivative practice",
+            "/prove " + value.slice(6).replace(/^diff /, ""),
+          ),
+        ]);
+      if (verb === "/prove" && !value.includes("|"))
+        return display("Derivative practice", result, [
+          ask("Answer", "/prove " + value.slice(7) + " |"),
+        ]);
+      if (verb === "/speak")
+        return display("Voice Tutor", result, voiceTools());
+      if (
+        [
+          "/simulate",
+          "/math",
+          "/python",
+          "/explore",
+          "/program",
+          "/lab",
+          "/visual",
+        ].includes(verb)
+      )
+        return display("Laboratory", result, [
+          ...(verb === "/explore"
+            ? [
+                button("Open selected concept", "/focus"),
+                button("Review due cards", "/review"),
+              ]
+            : []),
+          ...(old
+            ? [
+                action("Return to " + old.title, () => {
+                  reset();
+                  set(old);
+                }),
+              ]
+            : []),
+          button("Close laboratory sessions", "/close"),
+          action("Browse laboratories", () => navigate(5)),
+        ]);
+      if (verb === "/focus" && e.selection) return unit(e.selection.unit);
       if (verb === "/courses")
         return display("Courses", "Select a path", courses());
       if (verb === "/lesson")
@@ -746,6 +971,7 @@ export function App({ engine: e }: { engine: Engine }) {
               .map((k) =>
                 button("Open suggested " + k + " lab", "/visual " + k),
               ),
+            ...openTools(result),
             ...lessonButtons(n),
             action("Explore in laboratory", () => navigate(5)),
             ...tools,
@@ -821,6 +1047,15 @@ export function App({ engine: e }: { engine: Engine }) {
           ...(["note", "card"].includes(r.kind)
             ? [ask("Edit text", "/edit " + arg)]
             : []),
+          ...(meta(r).studio === "math"
+            ? [
+                button(
+                  "Explain with selected AI",
+                  "/ask Explain the computed result " + r.body,
+                ),
+                button("Related practice", "/prove " + r.body.split(" · ")[0]),
+              ]
+            : []),
           button("Save a copy", "/save " + arg),
           button("Read aloud", "/speak " + arg),
         ]);
@@ -844,7 +1079,15 @@ export function App({ engine: e }: { engine: Engine }) {
       display(
         ai ? "Tutor · generated" : "ClassMate",
         result,
-        ai ? tools : [action("Back to " + pages[index], () => navigate(index))],
+        ai
+          ? [
+              ...tools,
+              ...openTools(result),
+              ...(process.platform === "win32"
+                ? [action("Voice follow-up", () => void recordVoice())]
+                : []),
+            ]
+          : [action("Back to " + pages[index], () => navigate(index))],
       );
     } catch (err) {
       set(old);
@@ -893,7 +1136,7 @@ export function App({ engine: e }: { engine: Engine }) {
           Math.max(0, Math.ceil((deadline - now) / 1000)) +
           "s"
         : current.title;
-  const body = palette
+  const rawBody = palette
     ? "Search destinations, courses and commands"
     : modal
       ? "Step " +
@@ -903,6 +1146,7 @@ export function App({ engine: e }: { engine: Engine }) {
         "\n\n" +
         modal.fields[modal.values.length]
       : current.body;
+  const body = rawBody.replace(/\[\[activity:.{1,1100}?\]\]/g, "");
   const reading =
     !!view &&
     !palette &&
@@ -968,10 +1212,12 @@ export function App({ engine: e }: { engine: Engine }) {
     try {
       if (k.ctrl && s === "c") {
         controller.current?.abort();
+        stopLabs();
         exit();
         return;
       }
       if (busy) {
+        if (k.return) endCapture.current?.();
         if (k.escape) controller.current?.abort();
         return;
       }
@@ -1045,6 +1291,10 @@ export function App({ engine: e }: { engine: Engine }) {
           void run("/respond " + v);
           return;
         }
+        if (view?.title === "Voice Tutor" && v && !palette) {
+          void run("/ask " + v);
+          return;
+        }
         if (!v || palette) {
           options[selected]?.go();
           return;
@@ -1115,7 +1365,7 @@ export function App({ engine: e }: { engine: Engine }) {
             </Text>
           ))}
           <Box flexGrow={1} />
-          <Text color={muted}> {theme || "dark"} 0.2</Text>
+          <Text color={muted}> {theme || "dark"} 0.3</Text>
           <Text> </Text>
         </Box>
       )}

@@ -9,3 +9,5 @@
 - Validate model output and restored metadata. Use parameterized SQL and atomic writes for learning evidence. Preserve old databases with explicit migrations.
 - Never execute generated programs. Treat imports, snippets and model output as untrusted. Keep test data, exports and authentication outside Git.
 - Document mocked versus live results separately. Update BUILD_STATUS.md for handoff.
+
+- Only the static studio kernel may run in the local Pyodide worker. Interpret numeric exercises through the bounded AST allowlist on explicit Run. Never evaluate input as Python, JS or host commands. Preserve the origin, nonce, CSP, asset list, worker termination and output limits. Test malformed requests and blocked operations.
