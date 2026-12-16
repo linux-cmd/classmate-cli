@@ -1,1 +1,1 @@
-Foundation checkpoint. Windows Node 26.13.1 verified live ChatGPT sharing and inference, Ollama discovery, streaming and restart history. Full-screen UI and learning workflows in progress.
+Stage 2 verified on Windows with Node 26. Live ChatGPT plan sharing, fusion course, lesson, AP Statistics MCQ, Ollama streaming and restarted history. Nine tests pass including mock learning, FTS, rollback, cancellation, lab HTTP and Ink input. Voice, external converters and non-Windows platforms not verified.

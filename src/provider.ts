@@ -1,4 +1,4 @@
-﻿import {
+import {
   createChatGPT,
   CHATGPT_USAGE_URL,
 } from "../.sdk/packages/local/dist/index.js";

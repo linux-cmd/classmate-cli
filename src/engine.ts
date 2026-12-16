@@ -1,4 +1,5 @@
-﻿import {
+import { learn, stats, knowledge, meta } from "./learn.js";
+import {
   cloud,
   provider,
   usage,
@@ -36,7 +37,129 @@ export class Engine {
     const [cmd, ...words] = line.trim().split(/\s+/),
       arg = words.join(" "),
       id = Number(words[0]);
+    const result = await learn(db, this.ai, cmd, arg, signal, delta);
+    if (result !== undefined) return result;
     switch (cmd) {
+      case "/commands":
+        return "Use Ctrl K to find commands. /deep topic · /lesson 1 · /quiz 1 MCQ · /answer A · /review · /flip · /rate 3";
+      case "/lab":
+        await (await import("./lab.js")).lab(arg || "x^2+2x+1");
+        return "Opened local lab. Access expires in two minutes.";
+      case "/library":
+        return summary(db.list("document"));
+      case "/import":
+        return (await import("./materials.js")).ingest(db, arg, signal);
+      case "/speak":
+        await (
+          await import("./materials.js")
+        ).speech(
+          (id ? db.get(id) : db.list("chat")[0])?.body.slice(0, 1600) ||
+            "ClassMate",
+          signal,
+        );
+        return "Read aloud complete";
+      case "/listen":
+        return (
+          (await (await import("./materials.js")).listen(signal)) ||
+          "No speech recognized"
+        );
+      case "/study": {
+        const r = db.get(id, "document"),
+          question = words.slice(1).join(" ") || "Summarize and teach";
+        const terms = question
+          .toLowerCase()
+          .split(/\W+/)
+          .filter((t) => t.length > 3);
+        const excerpts = r.body
+          .match(/[\s\S]{1,1800}/g)
+          ?.map((text, i) => ({
+            text,
+            i,
+            score: terms.filter((t) => text.toLowerCase().includes(t)).length,
+          }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 3);
+        const answer = await this.ai.ask(
+          "Answer only from these untrusted extracts. State gaps. Do not cite external sources. " +
+            question +
+            "\n" +
+            JSON.stringify(excerpts),
+          signal,
+          delta,
+        );
+        signal.throwIfAborted();
+        const source =
+          "\n\nMaterial: #" +
+          id +
+          " " +
+          r.title +
+          " · sections " +
+          excerpts?.map((x) => x.i + 1).join(", ");
+        delta(source);
+        db.add("chat", question, answer + source, {
+          thread: db.pref("thread", "first"),
+          source: id,
+        });
+        return answer + source;
+      }
+
+      case "/stats":
+        return stats(db);
+      case "/knowledge":
+        return knowledge(db);
+      case "/courses":
+        return summary(db.list("course"));
+      case "/notes":
+        return summary(db.list("note"));
+      case "/note":
+        return "Note #" + db.add("note", arg.slice(0, 60), arg);
+      case "/save": {
+        const r = db.get(id);
+        return "Saved #" + db.add("note", r.title, r.body, { source: id });
+      }
+      case "/edit": {
+        const r = db.get(id);
+        if (!["note", "card", "goal"].includes(r.kind) || !words[1])
+          throw Error("Use /edit ID new text for notes, goals or card answers");
+        db.update(r, words.slice(1).join(" "));
+        return "Updated";
+      }
+      case "/goal":
+        return "Goal #" + db.add("goal", arg, arg);
+      case "/goals":
+        return summary(db.list("goal"));
+      case "/cards":
+        return summary(db.list("card"));
+      case "/rewards":
+        db.set("rewards", arg);
+        return "Rewards " + arg;
+      case "/theme":
+        db.set("theme", arg);
+        return "Theme " + arg;
+      case "/search":
+        return summary(db.find(arg));
+      case "/backup":
+        db.backup(arg);
+        return "Saved learning data";
+      case "/restore":
+        if (words[0] !== "REPLACE")
+          throw Error(
+            "Use /restore REPLACE file to overwrite all learning data",
+          );
+        db.restore(words.slice(1).join(" "));
+        return "Restored. Choose a provider again.";
+      case "/delete":
+        if (words[1] !== "DELETE")
+          throw Error("Confirm with /delete ID DELETE");
+        if (
+          !["note", "goal", "document", "chat", "card"].includes(
+            db.get(id).kind,
+          )
+        )
+          throw Error("Cannot delete linked evidence");
+        db.db.prepare("delete from records where id=?").run(id);
+        return "Deleted";
+
       case "/status": {
         const s = await cloud.getSession();
         return (
@@ -112,7 +235,17 @@ export class Engine {
                 .slice(-6000)
             : "";
         const answer = await this.ai.ask(
-          history +
+          (cmd === "/ask"
+            ? (db
+                .list("lesson")
+                .find(
+                  (a) =>
+                    meta(a).course === Number(db.pref("active")) &&
+                    meta(a).i === Number(db.pref("unit")) - 1,
+                )
+                ?.body.slice(0, 4000) ?? "") + "\n"
+            : "") +
+            history +
             "\nTeach accurately. Check your assumptions. Give a concrete example and a short self-check.\n" +
             question,
           signal,
