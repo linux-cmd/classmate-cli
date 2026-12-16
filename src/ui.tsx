@@ -81,158 +81,377 @@ const commands = [
   "delete",
   "quit",
 ];
-function dashboard(e: Engine, index: number) {
-  const d = e.db,
-    items = (kind: string, n = 6) => summary(d.list(kind).slice(0, n));
-  const active = d.pref("active");
-  const c = active ? course(d) : null;
-  const reviews = due(d);
-  const task = reviews.length
-    ? "Recall " + reviews.length + " due · /review"
-    : c && c.next >= 0
-      ? "Study " + c.p.units[c.next].concept + " · /lesson"
-      : "Start a subject · /deep";
-  switch (index) {
-    case 0:
-      return (
-        "**Learn anything. Master everything.**\n" +
-        (e.name === "Offline"
-          ? "Sign in with ChatGPT · /login     Local models · /ollama\n"
-          : "\n") +
-        stats(d) +
-        "\n\n**Today**    " +
-        task +
-        "\n" +
-        (c
-          ? c.outline.split("\n").slice(0, 2).join("\n")
-          : "No active course. Include your background and time budget.") +
-        "\n\n**Goals**    /goal target and date\n" +
-        items("goal", 2) +
-        "\n\n**Recent sessions**    /open ID\n" +
-        items("chat", 3)
-      );
-    case 1:
-      return (
-        "**Build a path**\n/deep Nuclear fusion from precalculus, six months\n/exam AP Statistics units 1–3 in a week\n/project Learn electronics by building a timer\n\n**Courses**   /resume ID   /lesson N   /skip N\n" +
-        items("course") +
-        "\n\n" +
-        (c?.outline ?? "")
-      );
-    case 2:
-      return (
-        "**Ask a follow-up**    /new clears conversation context\n/ask for an analogy, derivation or guided solution\n\n" +
-        (d.list("chat")[0]?.body ?? "Your conversation will appear here.")
-      );
-    case 3:
-      return (
-        "**Check your understanding**\n/quiz 1 MCQ 60s    /quiz 2 FRQ    /quiz 3 numeric\n/answer A    /hint    /pending\n\n" +
-        (d.list("quiz").find((r) => !meta(r).done)?.body ??
-          "No open question.") +
-        "\n\n" +
-        knowledge(d)
-      );
-    case 4:
-      return (
-        "**Recall before revealing**    " +
-        reviews.length +
-        " due\n/card front | back    /flip    /rate 1–4\n\n" +
-        (reviews[0]?.title ?? "All caught up.") +
-        "\n\n**Deck**\n" +
-        items("card")
-      );
-    case 5:
-      return "**Equation studio**\n/lab x^2 + 2x + 1\n\nOpen a local equation viewer with an interactive graph.";
-    case 6:
-      return (
-        "**Materials**    /import path    /study ID question\n/research query    /exam #ID goals\n" +
-        items("document") +
-        "\n\n**Notebook**    /note text    /edit ID text    /save ID\n" +
-        items("note") +
-        "\n\n/search phrase    /open ID"
-      );
-    case 7:
-      return (
-        "**Evidence by concept**    Most recent five per skill\n\n" +
-        knowledge(d)
-      );
-    case 8:
-      return (
-        stats(d) +
-        "\n\n**Latest evidence**\n" +
-        d
-          .list("attempt")
-          .slice(0, 15)
-          .map(
-            (r) =>
-              new Date(r.at).toLocaleDateString() +
-              "   " +
-              meta(r).skill +
-              "   " +
-              Math.round(meta(r).score * 100) +
-              "%   " +
-              r.title,
-          )
-          .join("\n")
-      );
-    default:
-      return "**Connections**\n/login   Sign in with ChatGPT    /cloud   Verify and use plan\n/usage   Manage usage    /status    /logout\n/ollama   Connect locally     /models    /model auto\n\n**Appearance**\n/theme dark | light | oled     /rewards off | on\n\n**Data**\n/backup path    /restore REPLACE path    /delete ID DELETE";
-  }
+type Action = { label: string; go: () => void };
+type Dialog = {
+  title: string;
+  fields: string[];
+  values: string[];
+  done: (args: string[]) => void;
+  secret?: boolean;
+};
+type View = { title: string; body: string; actions: Action[] };
+function Menu({
+  items,
+  cursor,
+  height,
+  fg,
+  bg,
+  muted,
+}: {
+  items: Action[];
+  cursor: number;
+  height: number;
+  fg: string;
+  bg: string;
+  muted: string;
+}) {
+  const from = Math.max(0, cursor - height + 1);
+  return (
+    <Box flexDirection="column" height={height} overflow="hidden">
+      {items.slice(from, from + height).map(({ label }, i) => (
+        <Text
+          key={i}
+          color={cursor === i + from ? bg : muted}
+          backgroundColor={cursor === i + from ? fg : bg}
+          wrap="truncate"
+        >
+          {cursor === i + from ? "  ›  " : "     "}
+          {clean(label)}
+        </Text>
+      ))}
+    </Box>
+  );
+}
+function bar(n: number, total: number) {
+  const fill = Math.round((n * 10) / Math.max(total, 1));
+  return "━".repeat(fill) + "·".repeat(10 - fill) + "  " + n + "/" + total;
 }
 export function App({ engine: e }: { engine: Engine }) {
   const { columns, rows } = useWindowSize(),
-    { exit } = useApp();
-  const [action, setAction] = useState("");
+    { exit } = useApp(),
+    d = e.db;
   const [index, page] = useState(0),
     [input, type] = useState(""),
-    [output, show] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, fail] = useState(false),
+    [view, set] = useState<View | null>(null),
+    [modal, form] = useState<Dialog | null>(null),
+    [busy, work] = useState(false),
+    [cursor, point] = useState(0),
     [offset, scroll] = useState(0),
     [palette, toggle] = useState(false),
-    [selection, select] = useState(0),
-    [size, resize] = useState(21);
+    [size, resize] = useState(20),
+    [error, warn] = useState("");
   const controller = useRef<AbortController | null>(null);
-  const theme = e.db.pref("theme"),
+  const theme = d.pref("theme"),
     light = theme === "light",
-    bg = light ? "#f5f5f4" : theme === "oled" ? "#000000" : "#17181a",
-    fg = light ? "#1a1b1c" : "#f3f3f2",
-    muted = light ? "#525258" : "#adaeb2",
-    edge = light ? "#ccccce" : "#48494e";
-  const width = columns >= 78 ? size : 0,
-    w = Math.max(12, columns - width - 6),
-    height = Math.max(2, rows - 10);
-  const matches = commands.filter((c) =>
-    c.includes(input.replace(/^\//, "").toLowerCase()),
-  );
-  const content = palette
-    ? "**Commands**    Type to filter · Enter to insert\n\n" +
-      matches
-        .map((c, i) => (i === selection ? "›  " : "   ") + "/" + c)
-        .join("\n")
-    : output || dashboard(e, index);
-  const lines = wrap(
-    clean(content)
-      .replace(/^#+ /gm, "")
-      .replaceAll("**", "")
-      .replaceAll("\\(", "")
-      .replaceAll("\\)", ""),
-    w,
-    { hard: true, trim: false },
-  ).split("\n");
-  const max = Math.max(0, lines.length - height),
-    start = busy
-      ? max
-      : palette
-        ? Math.max(0, selection - height + 3)
-        : Math.min(offset, max);
-  function navigate(n: number) {
-    setAction("");
-    page((n + pages.length) % pages.length);
-    show("");
+    bg = light ? "#f5f5f4" : theme === "oled" ? "#000000" : "#151618",
+    fg = light ? "#161718" : "#f5f5f5",
+    muted = light ? "#42434a" : "#b5b7bc",
+    edge = light ? "#93959a" : "#57595e";
+  const side = columns >= 76 && rows >= 18 ? size : 0,
+    w = Math.max(18, columns - side - 6),
+    height = Math.max(5, rows - 9);
+  const action = (label: string, go: () => void) => ({ label, go });
+  function reset() {
     scroll(0);
-    fail(false);
+    point(0);
     type("");
+    warn("");
     toggle(false);
+    form(null);
+  }
+  function navigate(n: number) {
+    reset();
+    page((n + pages.length) % pages.length);
+    set(null);
+  }
+  function display(title: string, body: string, actions: Action[] = []) {
+    reset();
+    set({ title, body, actions });
+  }
+  function dialog(
+    title: string,
+    fields: string[],
+    done: Dialog["done"],
+    secret = false,
+  ) {
+    reset();
+    form({ title, fields, values: [], done, secret });
+  }
+  const ask = (label: string, cmd: string, prompt = label) =>
+    action(label, () =>
+      dialog(label, [prompt], ([v]) => void run(cmd + " " + v)),
+    );
+  const button = (label: string, cmd: string) =>
+    action(label, () => void run(cmd));
+  function wizard(mode: string) {
+    const docs = d.list("document");
+    dialog(
+      "Build a path",
+      [
+        "Subject and outcome",
+        "Starting knowledge",
+        "Depth and rigor",
+        "Deadline (YYYY-MM-DD or flexible)",
+        "Time available per week",
+        "How do you learn best?",
+        ...(docs.length
+          ? [
+              "Material ID or none · " +
+                summary(docs.slice(0, 4)).replaceAll("\n", "  "),
+            ]
+          : []),
+      ],
+      ([goal, prior, depth, date, time, style, material]) => {
+        const source = Number(material);
+        if (source && !docs.some((r) => r.id === source)) {
+          warn("Unknown material ID");
+          return;
+        }
+        void run(
+          mode +
+            " " +
+            (source ? "#" + source + " " : "") +
+            goal +
+            " · Starting point " +
+            prior +
+            " · Depth " +
+            depth +
+            " · Deadline " +
+            date +
+            " · Weekly time " +
+            time +
+            " · Style " +
+            style,
+        );
+      },
+    );
+  }
+  function paths() {
+    return [
+      action("Build a path    Guided course", () => wizard("/deep")),
+      action("Prepare for an exam", () => wizard("/exam")),
+      action("Learn through a project", () => wizard("/project")),
+    ];
+  }
+  function tree() {
+    const c = course(d);
+    display(c.p.subject, c.outline, [
+      button("Continue recommended lesson", "/lesson"),
+      ...c.p.units.map((u, i) =>
+        action(i + 1 + "   " + u.concept, () => unit(i + 1)),
+      ),
+      button("Back to courses", "/courses"),
+    ]);
+  }
+  function unit(n: number) {
+    const c = course(d),
+      u = c.p.units[n - 1];
+    display(
+      u.concept,
+      u.objective + "\nPrerequisites   " + (u.requires.join(" · ") || "None"),
+      [
+        button("Start lesson", "/lesson " + n),
+        button("Check understanding", "/quiz " + n + " MCQ"),
+        button("Skip known topic", "/skip " + n),
+        button("Revisit topic", "/revisit " + n),
+        action("Curriculum", tree),
+      ],
+    );
+  }
+  function courses() {
+    return d.list("course").map((r) => {
+      const c = course(d, r.id);
+      return button(
+        c.outline.split("\n")[1].split(" passed")[0] + "   " + r.title,
+        "/resume " + r.id,
+      );
+    });
+  }
+  function records(kind: string) {
+    return d
+      .list(kind)
+      .map((r) => button("#" + r.id + "   " + r.title, "/open " + r.id));
+  }
+  const tutor = ask("Ask the tutor", "/ask", "What would you like to explore?");
+  const tools = [
+    tutor,
+    button("Bookmark in notebook", "/save"),
+    button("Read aloud", "/speak"),
+  ];
+  function connect() {
+    return [
+      action("Sign in with ChatGPT", () =>
+        display(
+          "ChatGPT plan",
+          "Authorize plan use in the browser. Verification uses one short request.",
+          [button("Continue and authorize plan use", "/login consent")],
+        ),
+      ),
+      button("Use saved ChatGPT plan · sends a test", "/cloud"),
+      button("Connect to local Ollama", "/ollama"),
+      button("Connection status", "/status"),
+      button("Choose model", "/models"),
+      button("Manage ChatGPT usage", "/usage"),
+      button("Study offline", "/offline"),
+      button("Disconnect ChatGPT", "/logout"),
+    ];
+  }
+  function protect(restore: boolean) {
+    const title = restore
+      ? "Replace all study data from encrypted backup"
+      : "Create encrypted backup";
+    dialog(
+      title,
+      ["File path", "Passphrase · minimum 12 characters"],
+      ([file, pw]) => {
+        if (restore) d.restore(file, pw);
+        else d.backup(file, pw);
+        display(title, "Completed");
+      },
+      true,
+    );
+  }
+  function deck() {
+    return [
+      button("Recall next card", "/review"),
+      action("Make a flashcard", () =>
+        dialog(
+          "New card",
+          ["Prompt", "Answer"],
+          ([q, a]) => void run("/card " + q + " | " + a),
+        ),
+      ),
+      ...records("card"),
+    ];
+  }
+  function practice() {
+    return [
+      button("Start a quick question", "/quiz"),
+      button("Resume quick question", "/pending"),
+      ...courses(),
+    ];
+  }
+  function screen(): View {
+    const title = pages[index],
+      active = d.pref("active") ? course(d) : null;
+    const overview =
+      stats(d) +
+      "\n\nToday   " +
+      due(d).length +
+      " due    " +
+      (active
+        ? active.next < 0
+          ? "Path complete"
+          : active.p.units[active.next].concept
+        : "Choose a learning goal") +
+      (active
+        ? "\n" +
+          bar(
+            active.p.units.length -
+              active.outline.split("[new]").length -
+              active.outline.split("[retry]").length +
+              2,
+            active.p.units.length,
+          ) +
+          "   " +
+          active.p.subject
+        : "") +
+      "\n" +
+      (d.list("goal")[0]?.body ?? "Learn anything. Master everything.");
+    switch (index) {
+      case 0:
+        return {
+          title: "Your learning workspace",
+          body: overview,
+          actions: [
+            ...(e.name === "Offline" ? connect().slice(0, 3) : []),
+            ...(active ? [action("Continue learning", tree)] : []),
+            ...paths(),
+            ask("Set a goal", "/goal"),
+            ...courses(),
+            ...records("chat"),
+          ],
+        };
+      case 1:
+        return {
+          title: "Learn",
+          body: "Build a path · choose an outcome or resume a course",
+          actions: [...paths(), ...courses(), ...records("lesson")],
+        };
+      case 2:
+        return {
+          title,
+          body:
+            "Explore a question or follow up on your current lesson.\n" +
+            (d.list("chat")[0]?.title ?? ""),
+          actions: [
+            tutor,
+            button("Start fresh", "/new"),
+            button("Speak a question", "/listen"),
+            ...records("chat"),
+          ],
+        };
+      case 3:
+        return {
+          title,
+          body: active?.p.subject ?? "Choose a course first.",
+          actions: active ? practice() : [...paths(), ...courses()],
+        };
+      case 4:
+        return {
+          title,
+          body: due(d).length + " cards ready for recall",
+          actions: deck(),
+        };
+      case 5:
+        return {
+          title,
+          body: "Explore mathematics in a local browser window.",
+          actions: [
+            ask("Preview an equation", "/lab", "Enter TeX"),
+            button("Explore quadratics", "/lab"),
+          ],
+        };
+      case 6:
+        return {
+          title,
+          body: "Materials and notebook",
+          actions: [
+            ask("Import a document", "/import", "Local file path"),
+            ask("Search your library", "/search"),
+            ask("Research a topic", "/research"),
+            ask("Create a note", "/note"),
+            ...records("document"),
+            ...records("note"),
+          ],
+        };
+      case 7:
+        return {
+          title,
+          body: knowledge(d),
+          actions: [...courses(), ...records("attempt")],
+        };
+      case 8:
+        return { title, body: overview, actions: [...records("attempt")] };
+      default:
+        return {
+          title,
+          body: "Selected   " + e.name + "   /   " + d.pref("model", "auto"),
+          actions: [
+            ...connect(),
+            ...["dark", "light", "oled"].map((t) =>
+              button("Appearance   " + t, "/theme " + t),
+            ),
+            ask("Teaching preferences", "/profile"),
+            button(
+              "Toggle rewards",
+              "/rewards " + (d.pref("rewards") === "off" ? "on" : "off"),
+            ),
+            action("Encrypted backup", () => protect(false)),
+            action("Restore encrypted backup", () => protect(true)),
+          ],
+        };
+    }
   }
   async function run(value: string) {
     if (!value) return;
@@ -240,49 +459,179 @@ export function App({ engine: e }: { engine: Engine }) {
       exit();
       return;
     }
-    setBusy(true);
-    show("Working…");
-    fail(false);
-    scroll(0);
-    type("");
+    const old = view;
     const ac = new AbortController();
     controller.current = ac;
-    let partial = "";
+    work(true);
+    display("Working", "Preparing…");
+    let text = "";
     try {
-      const result = await e.run(value, ac.signal, (d) => {
-        partial += d;
-        show(partial);
+      const result = await e.run(value, ac.signal, (x) => {
+        text += x;
+        set({ title: "Teaching", body: text, actions: [] });
       });
-      if (value === "/listen" && result !== "No speech recognized")
+      const [verb, arg] = value.split(" "),
+        n = Number(d.pref("unit")) || 1;
+      if (
+        ["/resume", "/deep", "/exam", "/project", "/skip", "/revisit"].includes(
+          verb,
+        )
+      )
+        return tree();
+      if (verb === "/courses")
+        return display("Courses", "Select a path", courses());
+      if (verb === "/lesson")
+        return display("Lesson " + n, result, [
+          button("Practice this lesson", "/quiz " + n + " MCQ"),
+          ...tools,
+          ...[
+            "Simplify",
+            "Go deeper",
+            "Explain differently",
+            "Demonstrate",
+            "Derive",
+          ].map((t) => button(t, "/lesson " + n + " " + t)),
+          action("Curriculum", tree),
+        ]);
+      if (["/quiz", "/pending", "/hint"].includes(verb)) {
+        const r = d.list("quiz").find((a) => !meta(a).done)!;
+        display(
+          "Quick practice",
+          r.body + (verb === "/hint" ? "\n" + result : ""),
+          [
+            ...meta(r).q.choices.map((v: string, i: number) =>
+              button(
+                String.fromCharCode(65 + i) + "   " + v,
+                "/answer " + String.fromCharCode(65 + i),
+              ),
+            ),
+            ask("Enter response", "/answer"),
+            button("Hint", "/hint"),
+          ],
+        );
+        return;
+      }
+      if (verb === "/answer")
+        return display("Feedback", result, [
+          action("Curriculum", tree),
+          button("Targeted lesson", "/lesson"),
+          button("Review", "/review"),
+        ]);
+      if (verb === "/review" && due(d).length)
+        return display("Recall", result.split("\n\nRecall")[0], [
+          button("Reveal answer", "/flip"),
+        ]);
+      if (verb === "/flip" && due(d).length)
+        return display(
+          "Rate recall",
+          result.split("\n/rate")[0],
+          ["Again", "Hard", "Good", "Easy"].map((x, i) =>
+            button(x, "/rate " + (i + 1)),
+          ),
+        );
+      if (verb === "/rate" || verb === "/card")
+        return display("Review", result, deck());
+      if (verb === "/models")
+        return display(
+          "Choose a model",
+          "Available from " + e.name,
+          ["auto", ...result.split("\n")].map((m) => button(m, "/model " + m)),
+        );
+      if (verb === "/search")
+        return display(
+          "Matches",
+          result,
+          d.find(value.slice(8)).map((r) => button(r.title, "/open " + r.id)),
+        );
+      if (verb === "/open") {
+        const r = d.get(Number(arg));
+        return display(r.kind, result, [
+          ...(r.kind === "document"
+            ? [
+                ask("Study this material", "/study " + arg),
+                ask("Make a course from this", "/deep #" + arg),
+              ]
+            : []),
+          ...(["note", "card"].includes(r.kind)
+            ? [ask("Edit text", "/edit " + arg)]
+            : []),
+          button("Save a copy", "/save " + arg),
+          button("Read aloud", "/speak " + arg),
+        ]);
+      }
+      if (verb === "/listen") {
+        navigate(2);
         type("/ask " + result);
-      const verb = value.split(" ")[0];
-      setAction(
-        ["/deep", "/exam", "/project", "/resume"].includes(verb)
-          ? "/lesson   /quiz 1 MCQ   /skip 1   /courses"
-          : verb === "/lesson"
-            ? "/ask Simplify   /quiz   /save   /speak"
-            : verb === "/quiz"
-              ? "/answer …    /hint    /pending"
-              : verb === "/review"
-                ? "/flip"
-                : verb === "/flip"
-                  ? "/rate 1–4"
-                  : !verb.startsWith("/") ||
-                      ["/ask", "/quick", "/study"].includes(verb)
-                    ? "/ask Follow up    /save    /speak    /history"
-                    : "",
+        return;
+      }
+      const ai =
+        !verb.startsWith("/") || ["/quick", "/ask", "/study"].includes(verb);
+      display(
+        ai ? "Tutor · generated" : "ClassMate",
+        result,
+        ai ? tools : [action("Back to " + pages[index], () => navigate(index))],
       );
-      show(result || "Done");
     } catch (err) {
-      fail(true);
-      show(ac.signal.aborted ? "Cancelled." : failure(err));
-      setAction("Ctrl U Clear    Enter Retry");
-      type(value);
+      set(old);
+      warn(ac.signal.aborted ? "Cancelled" : failure(err));
+      if (!ac.signal.aborted && failure(err).includes("Usage limit"))
+        display("Usage limit", failure(err), [
+          button("Manage allowance", "/usage"),
+          button("Switch to Ollama", "/ollama"),
+          button("Continue offline", "/offline"),
+        ]);
     } finally {
       controller.current = null;
-      setBusy(false);
+      work(false);
     }
   }
+  const current = view ?? screen();
+  const options = palette
+    ? [
+        ...pages.map((p, i) => action("Go to   " + p, () => navigate(i))),
+        ...paths(),
+        ...connect(),
+        ...courses(),
+        ...commands.map((c) =>
+          action("/" + c, () => {
+            reset();
+            type("/" + c + " ");
+          }),
+        ),
+      ].filter((a) => a.label.toLowerCase().includes(input.toLowerCase()))
+    : current.actions;
+  const heading = palette
+    ? "Command palette"
+    : modal
+      ? modal.title
+      : current.title;
+  const body = palette
+    ? "Search destinations, courses and commands"
+    : modal
+      ? "Step " +
+        (modal.values.length + 1) +
+        " of " +
+        modal.fields.length +
+        "\n\n" +
+        modal.fields[modal.values.length]
+      : current.body;
+  const lines = wrap(
+    clean(body).replace(/^#+ /gm, "").replaceAll("**", ""),
+    w,
+    { hard: true, trim: false },
+  ).split("\n");
+  const mh =
+    modal || busy
+      ? 0
+      : Math.min(
+          options.length,
+          Math.max(2, height - 3),
+          Math.max(Math.floor(height * 0.35), height - lines.length - 1),
+        );
+  const rh = height - mh,
+    max = Math.max(0, lines.length - rh),
+    start = busy ? max : Math.min(offset, max);
+  const selected = Math.min(cursor, options.length - 1);
   useEffect(() => {
     if (!process.stdout.isTTY) return;
     const send = (mode: string) =>
@@ -293,96 +642,114 @@ export function App({ engine: e }: { engine: Engine }) {
     };
   }, []);
   useInput((s, k) => {
-    if (k.ctrl && s === "c") {
-      controller.current?.abort();
-      exit();
-      return;
-    }
-    if (busy) {
-      if (k.escape) controller.current?.abort();
-      return;
-    }
-    const click = s.match(/\[<(\d+);(\d+);(\d+)(M|m)/);
-    if (click) {
-      const [, button, x, y, action] = click;
-      if (action === "M" && button === "0" && +x <= width && +y >= 4 && +y < 14)
-        navigate(+y - 4);
-      if (+button >= 64)
-        scroll(Math.max(0, Math.min(max, start + (button === "64" ? -3 : 3))));
-      return;
-    }
-    if (k.escape) {
-      navigate(index);
-      return;
-    }
-    if (k.ctrl && s === "k") {
-      toggle(!palette);
-      select(0);
-      type("");
-      return;
-    }
-    if (k.ctrl && s === "u") {
-      type("");
-      return;
-    }
-    if (k.ctrl && (s === "l" || s === "h")) {
-      resize(Math.min(32, Math.max(18, size + (s === "l" ? 2 : -2))));
-      return;
-    }
-    if (k.tab) {
-      navigate(index + (k.shift ? -1 : 1));
-      return;
-    }
-    if (k.pageUp || k.pageDown) {
-      scroll(Math.max(0, Math.min(max, start + (k.pageUp ? -height : height))));
-      return;
-    }
-    if (k.upArrow || k.downArrow) {
-      const n = k.upArrow ? -1 : 1;
-      if (palette)
-        select(Math.max(0, Math.min(matches.length - 1, selection + n)));
-      else navigate(index + n);
-      return;
-    }
-    if (k.return) {
-      if (palette) {
-        type(matches[selection] ? "/" + matches[selection] + " " : "");
-        toggle(false);
+    try {
+      if (k.ctrl && s === "c") {
+        controller.current?.abort();
+        exit();
         return;
       }
-      const value = input.trim();
-      if (!value && index === 4) {
-        void run(output.includes("/flip") ? "/flip" : "/review");
+      if (busy) {
+        if (k.escape) controller.current?.abort();
         return;
       }
-      void run(
-        value && !value.startsWith("/")
-          ? [
-              "",
-              "/deep ",
-              "/ask ",
-              "/answer ",
-              output.includes("/rate 1") ? "/rate " : "/card ",
-              "/lab ",
-              "/search ",
-              "/search ",
-              "",
-              "",
-            ][index] + value
-          : value,
-      );
-      return;
+      if (k.escape) {
+        if (modal || palette || input) reset();
+        else navigate(index);
+        return;
+      }
+      if (k.ctrl && s === "u") {
+        type("");
+        return;
+      }
+      if (!modal && k.ctrl && s === "k") {
+        reset();
+        toggle(!palette);
+        return;
+      }
+      if (!modal && k.ctrl && (s === "l" || s === "h")) {
+        resize(Math.min(32, Math.max(18, size + (s === "l" ? 2 : -2))));
+        return;
+      }
+      const mouse = s.match(/\[<(\d+);(\d+);(\d+)(M|m)/);
+      if (mouse) {
+        const [, b, x, y, phase] = mouse;
+        if (+b >= 64)
+          scroll(Math.max(0, Math.min(max, start + (b === "64" ? -3 : 3))));
+        if (phase === "M" && b === "0" && !modal) {
+          if (+x <= side && +y >= 4 && +y < 14) navigate(+y - 4);
+          else if (+x > side && +y >= 4 + rh && +y < 4 + rh + mh)
+            options[+y - 4 - rh + Math.max(0, selected - mh + 1)]?.go();
+        }
+        return;
+      }
+      if (k.tab && !modal) {
+        navigate(index + (k.shift ? -1 : 1));
+        return;
+      }
+      if (k.pageUp || k.pageDown) {
+        scroll(Math.max(0, Math.min(max, start + (k.pageUp ? -rh : rh))));
+        return;
+      }
+      if (k.upArrow || k.downArrow) {
+        if (options.length)
+          point(
+            (selected + (k.upArrow ? -1 : 1) + options.length) % options.length,
+          );
+        return;
+      }
+      if (k.return) {
+        const v = input.trim();
+        if (modal) {
+          if (!v) {
+            warn("Enter a value to continue");
+            return;
+          }
+          const values = [...modal.values, v];
+          type("");
+          warn("");
+          if (values.length === modal.fields.length) {
+            form(null);
+            modal.done(values);
+          } else form({ ...modal, values });
+          return;
+        }
+        if (!v || palette) {
+          options[selected]?.go();
+          return;
+        }
+        void run(
+          v.startsWith("/")
+            ? v
+            : index === 2 || view?.title.startsWith("Lesson")
+              ? "/ask " + v
+              : index === 6
+                ? "/search " + v
+                : v,
+        );
+        return;
+      }
+      if (palette) point(0);
+      if (k.backspace || k.delete)
+        type(Array.from(input).slice(0, -1).join(""));
+      else if (!k.ctrl && !k.meta) type(input + clean(s).replaceAll("\n", " "));
+    } catch (err) {
+      warn(failure(err));
     }
-    select(0);
-    if (k.backspace || k.delete) type(Array.from(input).slice(0, -1).join(""));
-    else if (!k.ctrl && !k.meta) type(input + clean(s).replaceAll("\n", " "));
   });
-  if (columns < 42 || rows < 15) return <Text>Resize to at least 42 × 15</Text>;
+  if (columns < 38 || rows < 15)
+    return <Text>ClassMate · resize to 38 × 15</Text>;
+  const hint = modal
+    ? "Enter response"
+    : palette
+      ? "Filter…"
+      : index === 6
+        ? "Find a passage"
+        : "What do you want to learn?";
   return (
     <Box width={columns} height={rows} backgroundColor={bg}>
-      {width > 0 && (
+      {side > 0 && (
         <Box
-          width={width}
+          width={side}
           flexDirection="column"
           borderStyle="single"
           borderTop={false}
@@ -403,66 +770,83 @@ export function App({ engine: e }: { engine: Engine }) {
               color={i === index ? bg : muted}
               backgroundColor={i === index ? fg : bg}
             >
-              {(" " + p).padEnd(width - 3)}
+              {(" " + p).padEnd(side - 3)}
             </Text>
           ))}
+          <Box flexGrow={1} />
+          <Text color={muted}> {theme || "dark"} 0.2</Text>
+          <Text> </Text>
         </Box>
       )}
       <Box flexGrow={1} flexDirection="column" paddingX={2}>
         <Text> </Text>
-        <Box justifyContent="space-between">
-          <Text bold color={fg}>
-            {pages[index]}
+        <Box height={1} justifyContent="space-between">
+          <Text bold color={fg} wrap="truncate">
+            {clean(heading)}
           </Text>
-          <Text color={muted}>
-            {e.name} / {clean(e.db.pref("model", "auto")).slice(0, 18)}
+          <Text color={muted} wrap="truncate">
+            {e.name.toUpperCase()} ·{" "}
+            {clean(d.pref("model", "auto")).slice(0, 15)}
           </Text>
         </Box>
         <Text color={edge}>{"─".repeat(w)}</Text>
-        <Box height={height} flexDirection="column" overflow="hidden">
-          {lines.slice(start, start + height).map((l, i) => (
-            <Text
-              key={i}
-              wrap="truncate"
-              color={error ? (light ? "#a22121" : "#ff9999") : fg}
-              bold={i + start === 0}
-            >
+        <Box height={rh} flexDirection="column" overflow="hidden">
+          {lines.slice(start, start + rh).map((l, i) => (
+            <Text key={i} wrap="truncate" color={fg} bold={i + start === 0}>
               {l || " "}
             </Text>
           ))}
         </Box>
-        <Text color={muted}>
-          {busy
-            ? "Working  ·  Esc cancels"
-            : max
-              ? "PgUp / PgDn    " +
-                (start + 1) +
-                "–" +
-                (start + height) +
-                " of " +
-                lines.length
-              : action || " "}
+        {mh > 0 && (
+          <Menu
+            items={options}
+            cursor={selected}
+            height={mh}
+            fg={fg}
+            bg={bg}
+            muted={muted}
+          />
+        )}
+        <Text
+          color={error ? (light ? "#9c1111" : "#ffadad") : muted}
+          wrap="truncate"
+        >
+          {clean(error) ||
+            (busy
+              ? "Working · Esc cancels"
+              : modal
+                ? "Enter Continue   Esc Cancel"
+                : (max
+                    ? "PgUp/Dn " +
+                      (start + 1) +
+                      "–" +
+                      (start + rh) +
+                      " of " +
+                      lines.length +
+                      "   "
+                    : "") +
+                  (options.length
+                    ? "↑ ↓  " +
+                      (selected + 1) +
+                      "/" +
+                      options.length +
+                      "   Enter Select"
+                    : " "))}
         </Text>
-        <Box borderStyle="round" borderColor={muted} paddingX={1}>
+        <Box borderStyle="round" borderColor={modal ? fg : edge} paddingX={1}>
           <Text wrap="truncate" color={fg}>
-            › {input.slice(-Math.max(8, w - 8))}
-            <Text color={fg} inverse>
-              {" "}
-            </Text>
-            <Text color={muted}>
-              {!input && !busy
-                ? palette
-                  ? "Filter commands"
-                  : index === 0
-                    ? "What would you like to learn?"
-                    : "Type here or use /commands"
-                : ""}
-            </Text>
+            ›{" "}
+            {(modal?.secret && modal.values.length
+              ? "•".repeat(input.length)
+              : input
+            ).slice(-Math.max(8, w - 8))}
+            <Text inverse> </Text>
+            <Text color={muted}>{!input && !busy ? hint : ""}</Text>
           </Text>
         </Box>
         <Text color={muted} wrap="truncate">
           {" "}
-          Tab Navigate · Ctrl K Commands · Esc Back · Ctrl C Exit
+          Ctrl K Search Tab Navigate Esc Back Ctrl C Exit
         </Text>
       </Box>
     </Box>
