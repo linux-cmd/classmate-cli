@@ -1,0 +1,24 @@
+                    │
+  CLASSMATE         │  Overview                                                     Offline / auto
+                    │  ─────────────────────────────────────────────────────────────────────────
+  Overview          │  Learn anything. Master everything.
+  Learn             │  Sign in with ChatGPT · /login     Local models · /ollama
+  AI Tutor          │  0 answers  /  – mean  /  0 reviews
+  Practice          │  0 XP    Level 1    0 day streak
+  Review            │
+  Laboratory        │  Today    Start a subject · /deep
+  Library           │  No active course. Include your background and time budget.
+  Knowledge         │
+  Analytics         │  Goals    /goal target and date
+  Settings          │  Nothing here yet.
+                    │
+                    │  Recent sessions    /open ID
+                    │  Nothing here yet.
+                    │
+                    │
+                    │  ╭─────────────────────────────────────────────────────────────────────────╮
+                    │  │ ›  What would you like to learn?                                        │
+                    │  ╰─────────────────────────────────────────────────────────────────────────╯
+                    │   Tab Navigate · Ctrl K Commands · Esc Back · Ctrl C Exit
+                    │
+                    │

@@ -31,6 +31,8 @@ const commands = [
   "ask",
   "resume",
   "lesson",
+  "lessons",
+  "offline",
   "quiz",
   "pending",
   "answer",
@@ -45,6 +47,8 @@ const commands = [
   "notes",
   "edit",
   "goal",
+  "profile",
+  "erase",
   "goals",
   "courses",
   "history",
@@ -58,6 +62,7 @@ const commands = [
   "import",
   "library",
   "study",
+  "research",
   "lab",
   "speak",
   "listen",
@@ -90,7 +95,10 @@ function dashboard(e: Engine, index: number) {
   switch (index) {
     case 0:
       return (
-        "**Learn anything. Master everything.**\n\n" +
+        "**Learn anything. Master everything.**\n" +
+        (e.name === "Offline"
+          ? "Sign in with ChatGPT · /login     Local models · /ollama\n"
+          : "\n") +
         stats(d) +
         "\n\n**Today**    " +
         task +
@@ -136,7 +144,7 @@ function dashboard(e: Engine, index: number) {
       return "**Equation studio**\n/lab x^2 + 2x + 1\n\nOpen a local equation viewer with an interactive graph.";
     case 6:
       return (
-        "**Materials**    /import path    /study ID question\n" +
+        "**Materials**    /import path    /study ID question\n/research query    /exam #ID goals\n" +
         items("document") +
         "\n\n**Notebook**    /note text    /edit ID text    /save ID\n" +
         items("note") +
@@ -173,6 +181,7 @@ function dashboard(e: Engine, index: number) {
 export function App({ engine: e }: { engine: Engine }) {
   const { columns, rows } = useWindowSize(),
     { exit } = useApp();
+  const [action, setAction] = useState("");
   const [index, page] = useState(0),
     [input, type] = useState(""),
     [output, show] = useState(""),
@@ -217,6 +226,7 @@ export function App({ engine: e }: { engine: Engine }) {
         ? Math.max(0, selection - height + 3)
         : Math.min(offset, max);
   function navigate(n: number) {
+    setAction("");
     page((n + pages.length) % pages.length);
     show("");
     scroll(0);
@@ -245,10 +255,28 @@ export function App({ engine: e }: { engine: Engine }) {
       });
       if (value === "/listen" && result !== "No speech recognized")
         type("/ask " + result);
+      const verb = value.split(" ")[0];
+      setAction(
+        ["/deep", "/exam", "/project", "/resume"].includes(verb)
+          ? "/lesson   /quiz 1 MCQ   /skip 1   /courses"
+          : verb === "/lesson"
+            ? "/ask Simplify   /quiz   /save   /speak"
+            : verb === "/quiz"
+              ? "/answer …    /hint    /pending"
+              : verb === "/review"
+                ? "/flip"
+                : verb === "/flip"
+                  ? "/rate 1–4"
+                  : !verb.startsWith("/") ||
+                      ["/ask", "/quick", "/study"].includes(verb)
+                    ? "/ask Follow up    /save    /speak    /history"
+                    : "",
+      );
       show(result || "Done");
     } catch (err) {
       fail(true);
       show(ac.signal.aborted ? "Cancelled." : failure(err));
+      setAction("Ctrl U Clear    Enter Retry");
       type(value);
     } finally {
       controller.current = null;
@@ -323,6 +351,10 @@ export function App({ engine: e }: { engine: Engine }) {
         return;
       }
       const value = input.trim();
+      if (!value && index === 4) {
+        void run(output.includes("/flip") ? "/flip" : "/review");
+        return;
+      }
       void run(
         value && !value.startsWith("/")
           ? [
@@ -330,7 +362,7 @@ export function App({ engine: e }: { engine: Engine }) {
               "/deep ",
               "/ask ",
               "/answer ",
-              "/card ",
+              output.includes("/rate 1") ? "/rate " : "/card ",
               "/lab ",
               "/search ",
               "/search ",
@@ -401,7 +433,7 @@ export function App({ engine: e }: { engine: Engine }) {
         </Box>
         <Text color={muted}>
           {busy
-            ? "Streaming or preparing  ·  Esc cancels"
+            ? "Working  ·  Esc cancels"
             : max
               ? "PgUp / PgDn    " +
                 (start + 1) +
@@ -409,12 +441,14 @@ export function App({ engine: e }: { engine: Engine }) {
                 (start + height) +
                 " of " +
                 lines.length
-              : " "}
+              : action || " "}
         </Text>
         <Box borderStyle="round" borderColor={muted} paddingX={1}>
           <Text wrap="truncate" color={fg}>
             › {input.slice(-Math.max(8, w - 8))}
-            <Text inverse> </Text>
+            <Text color={fg} inverse>
+              {" "}
+            </Text>
             <Text color={muted}>
               {!input && !busy
                 ? palette
@@ -428,7 +462,7 @@ export function App({ engine: e }: { engine: Engine }) {
         </Box>
         <Text color={muted} wrap="truncate">
           {" "}
-          Tab Navigate Ctrl K Commands Esc Back Ctrl C Exit
+          Tab Navigate · Ctrl K Commands · Esc Back · Ctrl C Exit
         </Text>
       </Box>
     </Box>

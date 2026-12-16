@@ -1,4 +1,5 @@
-﻿import { statSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { existsSync, statSync, readFileSync } from "node:fs";
 import { resolve, basename, extname } from "node:path";
 import { execFile } from "node:child_process";
 import type { Store } from "./store.js";
@@ -7,7 +8,13 @@ function tool(bin: string, args: string[], signal: AbortSignal, input = "") {
     const p = execFile(
       bin,
       args,
-      { signal, windowsHide: true, timeout: 120000, maxBuffer: 8000000 },
+      {
+        signal,
+        windowsHide: true,
+        timeout: 120000,
+        maxBuffer: 8000000,
+        env: { ...process.env, PYTHONUTF8: "1" },
+      },
       (err, out) =>
         err
           ? no(
@@ -31,9 +38,21 @@ export async function ingest(db: Store, path: string, signal: AbortSignal) {
   let body = "";
   if ([".txt", ".md", ".csv", ".srt", ".vtt", ".tsv"].includes(ext))
     body = readFileSync(file, "utf8");
-  else if ([".pdf", ".docx", ".pptx", ".xlsx", ".html"].includes(ext))
-    body = await tool("markitdown", [file], signal);
-  else if ([".jpg", ".jpeg", ".png"].includes(ext))
+  else if ([".pdf", ".docx", ".pptx", ".xlsx", ".html"].includes(ext)) {
+    const converter = fileURLToPath(
+      new URL(
+        process.platform === "win32"
+          ? "../.converters/Scripts/markitdown.exe"
+          : "../.converters/bin/markitdown",
+        import.meta.url,
+      ),
+    );
+    body = await tool(
+      existsSync(converter) ? converter : "markitdown",
+      [file],
+      signal,
+    );
+  } else if ([".jpg", ".jpeg", ".png"].includes(ext))
     body = await tool("tesseract", [file, "stdout"], signal);
   else
     throw Error(

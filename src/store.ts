@@ -1,3 +1,4 @@
+import { validate, plan, quiz } from "./learn.js";
 import { DatabaseSync } from "node:sqlite";
 import { readFileSync, writeFileSync } from "node:fs";
 import { z } from "zod";
@@ -16,6 +17,58 @@ const row = z.object({
   at: z.number().int(),
 });
 export type Row = z.infer<typeof row>;
+function validateLearningRow(r: Row) {
+  const m = JSON.parse(r.meta);
+  if (Array.isArray(m)) return false;
+  switch (r.kind) {
+    case "setting":
+      return /^(active|profile|thread|unit|last|skip:\d+:\d+)$/.test(r.title);
+    case "course":
+      validate(plan.parse(m));
+      return true;
+    case "quiz": {
+      const q = quiz.parse(m.q);
+      return (
+        q.type !== "MCQ" ||
+        (/^[A-F]$/.test(q.answer) && !!q.choices[q.answer.charCodeAt(0) - 65])
+      );
+    }
+    case "attempt":
+      return (
+        [
+          "recall",
+          "understanding",
+          "application",
+          "reasoning",
+          "retention",
+        ].includes(m.skill) &&
+        Number.isFinite(m.score) &&
+        m.score >= 0 &&
+        m.score <= 1 &&
+        Number.isInteger(m.xp) &&
+        m.xp >= 0 &&
+        m.xp <= 10
+      );
+    case "card":
+      return (
+        typeof m.concept === "string" &&
+        Number.isFinite(Date.parse(m.state?.due)) &&
+        [
+          "stability",
+          "difficulty",
+          "reps",
+          "state",
+          "scheduled_days",
+          "lapses",
+          "learning_steps",
+        ].every((k) => Number.isFinite(m.state[k]))
+      );
+    case "lesson":
+      return Number.isInteger(m.course) && Number.isInteger(m.i);
+    default:
+      return ["note", "document", "goal", "chat"].includes(r.kind);
+  }
+}
 export class Store {
   db: DatabaseSync;
   constructor(file = ":memory:") {
@@ -97,7 +150,9 @@ pragma user_version=1;commit;`);
       JSON.stringify({
         version: 1,
         rows: this.db
-          .prepare("select * from records where kind!='setting'")
+          .prepare(
+            "select * from records where kind!='setting' or title in ('active','profile','thread','last','unit') or title like 'skip:%'",
+          )
           .all(),
       }),
       { flag: "wx", mode: 0o600 },
@@ -107,7 +162,7 @@ pragma user_version=1;commit;`);
     const data = z
       .object({
         version: z.literal(1),
-        rows: z.array(row.refine((r) => r.kind !== "setting")),
+        rows: z.array(row.refine(validateLearningRow)),
       })
       .parse(JSON.parse(readFileSync(path, "utf8")));
     this.transaction(() => {
@@ -116,6 +171,7 @@ pragma user_version=1;commit;`);
         this.db
           .prepare("insert into records values(?,?,?,?,?,?)")
           .run(r.id, r.kind, r.title, r.body, r.meta, r.at);
+      if (this.pref("active")) this.get(Number(this.pref("active")), "course");
     });
   }
 }

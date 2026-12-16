@@ -1,0 +1,84 @@
+﻿# ClassMate CLI
+
+**Learn anything. Master everything.**
+
+[![Verify](https://github.com/linux-cmd/classmate-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/linux-cmd/classmate-cli/actions/workflows/ci.yml)
+
+A terminal study space for short explanations, longer courses and exam practice. Bring an eligible ChatGPT connection or run a model on your machine with Ollama. Your notebook, lessons, assessment evidence and review queue live in SQLite.
+
+[Terminal capture](docs/overview.txt) · [Release status](BUILD_STATUS.md) · [Architecture](docs/architecture.md) · [License boundaries](THIRD_PARTY_NOTICES.md)
+
+## Install from source
+
+Use Git, Node.js 26 and npm. The build fetches the official [ChatGPT DevKit](https://github.com/openai/sign-in-with-chatgpt-devkit) at a pinned revision. **Read its [noncommercial terms](THIRD_PARTY_NOTICES.md) before building.** The ClassMate source is MIT licensed.
+
+In Bash, cmd.exe or PowerShell 7, run this from a directory where you want to keep the checkout.
+
+```sh
+git clone https://github.com/linux-cmd/classmate-cli.git && cd classmate-cli && npm run install:local
+```
+
+On Windows PowerShell 5 run each step separately, using `npm.cmd run install:local`. The command installs dependencies, compiles the SDK and app, and links the checkout to your npm bin directory. Keep the folder in place. If your npm prefix is unwritable, use `npm ci`, `npm run build`, then `npm start` in the checkout.
+
+Launch **`classmate`** in an interactive terminal. Try `classmate.cmd` if PowerShell blocks script shims. For one-shot use try `classmate /stats` or `classmate "How do airplanes fly?"`. Run `npm unlink -g classmate-cli` to remove the link.
+
+## Connect
+
+- **Sign in with ChatGPT** using `/login`, then `/login consent`. Approve plan use in the browser. The app checks the sharing scope and sends a small verification request that uses your allowance. Identity alone is insufficient. Use `/status`, `/cloud` to verify and select a saved account, `/usage` to manage allowance, or `/logout` to disconnect. Reconnect with `/login consent`. You need a working OS credential store. No API key or paid API fallback.
+- **Ollama** users can start their local server, install a chat model, then enter `/ollama` or `/ollama http://127.0.0.1:11434`. Use `/models` and `/model NAME` or `/model auto`. Choose a locally installed model. ClassMate filters common cloud and embedding names.
+- **Offline** use `/offline` to stop selecting either provider. Review cards, reopen lessons, search materials and take notes. After a usage error, clear the retained input with Ctrl U before entering another command. Provider changes are explicit.
+
+## First study session
+
+Type a question in Overview. Use Tab or arrows to change sections, Ctrl K to filter commands and Enter to insert one. Esc returns to the section or cancels work. PgUp and PgDn scroll. Ctrl H and Ctrl L adjust the sidebar where supported. Ctrl C exits. A terminal of at least 100 × 28 is recommended.
+
+```text
+/profile I know precalculus. Teach with physical examples and brief checks.
+/deep Nuclear fusion through advanced physics, six months
+/lesson 1
+/ask Derive that result more slowly
+/save
+/quiz 1 MCQ
+/hint
+/answer B
+/knowledge
+/resume
+```
+
+The example answer illustrates syntax. Choose your own answer from the generated options. Reading a lesson earns no credit. Each quiz creates one question. Use `/pending` to recover it. A missed answer creates a review card and keeps the topic in the study path. Check model-generated keys and provisional rubric scores against trusted material.
+
+| Goal | Commands |
+| --- | --- |
+| Get a quick explanation | `/quick How do airplanes fly in steady flight?`, `/ask Show an analogy`, `/new` |
+| Prepare for an exam | `/exam AP Statistics Units 1–3, one week`, `/quiz 1 MCQ 90s`, `/quiz 2 numeric`, `/quiz 3 FRQ` |
+| Learn by building | `/project Learn circuits by making a timer`, `/lesson 1 practical walkthrough` |
+| Manage courses | `/courses`, `/resume ID`, `/lessons`, `/skip 1`, `/revisit 1`, `/lesson 1 simplify` |
+| Review | `/card front \| back`, `/cards`, `/review`, `/flip`, `/rate 3` (1 Again, 2 Hard, 3 Good, 4 Easy) |
+| Save and find work | `/history`, `/open ID`, `/save ID`, `/note text`, `/notes`, `/edit ID replacement text`, `/search phrase` |
+| Set a goal | `/goal Finish algebra by Friday`, `/goals`, `/stats`, `/rewards off` |
+| Change appearance | `/theme oled`, `/theme dark`, `/theme light` |
+
+Record IDs come from lists. Omit the # when opening a record. Unit numbers in /lesson and /quiz refer to positions in the active course.
+
+## Materials and tools
+
+Import a local file with `/import path`. Use `/library` to find its ID. Try `/study 7 What should I practice?` or `/exam #7 Cover this syllabus in ten days`. The # prefix here identifies a syllabus. For long documents, study selects up to three 1,800-character passages by keyword overlap. Courses use the opening excerpt. Check source coverage manually.
+
+- UTF-8 TXT, Markdown, CSV, TSV, SRT and VTT work directly. The file limit is 25 MB.
+- For PDF, DOCX, PPTX, XLSX and saved HTML, install `python -m pip install "markitdown[pdf,docx,pptx,xlsx]==0.1.10"` in an activated environment. ClassMate also detects a checkout-local `.converters` virtual environment. PNG and JPEG require Tesseract on PATH. Use trusted files and converters. Scanned PDFs may need separate OCR.
+- For search set `CLASSMATE_SEARXNG` to a loopback SearXNG instance with JSON enabled. `/research query` saves result URLs and snippets. The search engine can forward queries upstream. Use /study on the result for generated commentary.
+- `/lab x^2+2x+1` opens a local KaTeX preview plus a separate adjustable quadratic demo. The preview accepts TeX. The graph always uses the demo equation. The server expires after two minutes.
+- `/speak ID` reads up to 1,600 characters via Windows Speech, macOS say or espeak-ng. On Windows, `/listen` requests one utterance and pre-fills a tutor question for review before submission.
+
+## Privacy and recovery
+
+The database under `~/.classmate/study.db` and JSON backups contain **unencrypted learning data**. Set `CLASSMATE_HOME` for another study directory. The SDK stores encrypted connection data separately under `~/.config/classmate-cli`. The OS keyring holds the encryption key. Changing study directories does not change the connected account.
+
+AI actions can send prompts, profile, recent conversation, lesson excerpts, assessment evidence and selected material to your chosen provider. Changing providers can carry that context across. Use a separate study directory to isolate subjects. Imported text can mislead a model. Model output never runs as host code.
+
+Use `/backup new-file.json` outside the repository. Export refuses to overwrite a file. `/restore REPLACE file.json` replaces study data after validation and resets provider selection. Only restore trusted exports. Use `/delete ID DELETE` for individual notes, chats, documents, goals or cards. Derived records remain. `/erase DELETE ALL LEARNING DATA` clears the current database. Sign out separately. Backups remain on disk.
+
+## Develop
+
+Run `npm ci`, `npm run build`, `npm run check` and `npm test`. CI exercises mock providers and loopback fixtures without a personal account. See [verification notes](BUILD_STATUS.md) for live checks, known gaps and next steps.
+

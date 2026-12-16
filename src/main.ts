@@ -9,7 +9,8 @@ import { failure } from "./provider.js";
 const dir = process.env.CLASSMATE_HOME || join(homedir(), ".classmate");
 mkdirSync(dir, { recursive: true, mode: 0o700 });
 const engine = new Engine(new Store(join(dir, "study.db")));
-const command = process.argv.slice(2).join(" ");
+const command =
+  process.argv[2] === "--help" ? "/commands" : process.argv.slice(2).join(" ");
 if (!command && process.stdin.isTTY) {
   (await import("./ui.js")).launch(engine);
 } else {
@@ -22,7 +23,7 @@ if (!command && process.stdin.isTTY) {
       controller.signal,
       (d) => {
         streamed = true;
-        process.stdout.write(clean(d));
+        process.stdout.write(clean(d).replaceAll("\x1b", ""));
       },
     );
     console.log(streamed ? "" : clean(answer));

@@ -1,12 +1,13 @@
 {
   "name": "classmate-cli",
   "version": "0.1.0",
-  "description": "",
+  "description": "Learn anything. Master everything. A local-first terminal learning environment.",
   "scripts": {
     "build": "node setup.mjs && tsc",
     "start": "node dist/main.js",
     "test": "node --test tests/*.mjs",
-    "check": "tsc --noEmit && oxlint src"
+    "check": "tsc --noEmit && oxlint src",
+    "install:local": "npm ci && npm run build && npm link --offline"
   },
   "keywords": [],
   "author": "",
@@ -42,5 +43,6 @@
   },
   "engines": {
     "node": ">=24.15"
-  }
+  },
+  "repository": "https://github.com/linux-cmd/classmate-cli.git"
 }

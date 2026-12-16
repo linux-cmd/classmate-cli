@@ -37,14 +37,53 @@ export class Engine {
     const [cmd, ...words] = line.trim().split(/\s+/),
       arg = words.join(" "),
       id = Number(words[0]);
+    if (
+      !arg &&
+      ["/ask", "/quick", "/goal", "/note", "/search", "/import"].includes(cmd)
+    )
+      throw Error("Include text after " + cmd);
     const result = await learn(db, this.ai, cmd, arg, signal, delta);
     if (result !== undefined) return result;
     switch (cmd) {
+      case "/offline":
+        db.set("provider", "Offline");
+        return "Offline. Saved content remains available.";
+      case "/lessons":
+        return summary(db.list("lesson"));
+      case "/erase":
+        if (arg !== "DELETE ALL LEARNING DATA")
+          throw Error(
+            "To permanently delete study data use /erase DELETE ALL LEARNING DATA. Sign out separately.",
+          );
+        db.transaction(() => db.db.exec("delete from records"));
+        return "Study data erased. /logout removes ChatGPT credentials.";
+      case "/profile":
+        if (arg) db.set("profile", arg);
+        return db.pref(
+          "profile",
+          "/profile your background, goals, preferred pace and learning style",
+        );
       case "/commands":
-        return "Use Ctrl K to find commands. /deep topic · /lesson 1 · /quiz 1 MCQ · /answer A · /review · /flip · /rate 3";
+        return "ClassMate CLI · Learn anything. Master everything.\nConnect   /login   /cloud   /ollama   /models   /status   /offline\nStudy     /profile   /quick topic   /deep topic   /exam topic   /project topic\nLearn     /resume ID   /lesson 1   /ask question   /save   /lessons\nPractice  /quiz 1 MCQ   /hint   /answer A   /review   /flip   /rate 3\nLibrary   /import path   /study ID question   /note text   /search term\nProgress  /knowledge   /stats   /goal text   /history   /open ID\nCtrl K finds commands in the full-screen app.";
       case "/lab":
         await (await import("./lab.js")).lab(arg || "x^2+2x+1");
         return "Opened local lab. Access expires in two minutes.";
+      case "/research": {
+        const { discover } = await import("./research.js");
+        const sources = await discover(arg, signal);
+        const refs = sources
+          .map(
+            (s, i) =>
+              "[" + (i + 1) + "] " + s.title + "\n" + s.url + "\n" + s.content,
+          )
+          .join("\n\n");
+        return (
+          "Search snippets · verify against originals\nSaved as material #" +
+          db.add("document", arg, refs, { sources }) +
+          " · use /study ID for synthesis\n\n" +
+          refs
+        );
+      }
       case "/library":
         return summary(db.list("document"));
       case "/import":
@@ -53,7 +92,7 @@ export class Engine {
         await (
           await import("./materials.js")
         ).speech(
-          (id ? db.get(id) : db.list("chat")[0])?.body.slice(0, 1600) ||
+          db.get(id || Number(db.pref("last")))?.body.slice(0, 1600) ||
             "ClassMate",
           signal,
         );
@@ -96,10 +135,11 @@ export class Engine {
           " · sections " +
           excerpts?.map((x) => x.i + 1).join(", ");
         delta(source);
-        db.add("chat", question, answer + source, {
+        const saved = db.add("chat", question, answer + source, {
           thread: db.pref("thread", "first"),
           source: id,
         });
+        db.set("last", String(saved));
         return answer + source;
       }
 
@@ -114,14 +154,18 @@ export class Engine {
       case "/note":
         return "Note #" + db.add("note", arg.slice(0, 60), arg);
       case "/save": {
-        const r = db.get(id);
-        return "Saved #" + db.add("note", r.title, r.body, { source: id });
+        const r = db.get(id || Number(db.pref("last")));
+        return "Saved #" + db.add("note", r.title, r.body, { source: r.id });
       }
       case "/edit": {
         const r = db.get(id);
         if (!["note", "card", "goal"].includes(r.kind) || !words[1])
           throw Error("Use /edit ID new text for notes, goals or card answers");
         db.update(r, words.slice(1).join(" "));
+        if (r.kind !== "card")
+          db.db
+            .prepare("update records set title=? where id=?")
+            .run(words.slice(1).join(" ").slice(0, 120), r.id);
         return "Updated";
       }
       case "/goal":
@@ -131,9 +175,12 @@ export class Engine {
       case "/cards":
         return summary(db.list("card"));
       case "/rewards":
+        if (!["on", "off"].includes(arg)) throw Error("Use /rewards on or off");
         db.set("rewards", arg);
         return "Rewards " + arg;
       case "/theme":
+        if (!["light", "dark", "oled"].includes(arg))
+          throw Error("Use /theme light, dark or oled");
         db.set("theme", arg);
         return "Theme " + arg;
       case "/search":
@@ -216,6 +263,7 @@ export class Engine {
         return r.title + "\n\n" + r.body;
       }
       case "/new":
+        db.set("unit", "");
         db.set("thread", crypto.randomUUID());
         return "New session";
       default: {
@@ -235,16 +283,19 @@ export class Engine {
                 .slice(-6000)
             : "";
         const answer = await this.ai.ask(
-          (cmd === "/ask"
-            ? (db
-                .list("lesson")
-                .find(
-                  (a) =>
-                    meta(a).course === Number(db.pref("active")) &&
-                    meta(a).i === Number(db.pref("unit")) - 1,
-                )
-                ?.body.slice(0, 4000) ?? "") + "\n"
-            : "") +
+          "Learner preferences: " +
+            db.pref("profile").slice(0, 1000) +
+            "\n" +
+            (cmd === "/ask"
+              ? (db
+                  .list("lesson")
+                  .find(
+                    (a) =>
+                      meta(a).course === Number(db.pref("active")) &&
+                      meta(a).i === Number(db.pref("unit")) - 1,
+                  )
+                  ?.body.slice(0, 4000) ?? "") + "\n"
+              : "") +
             history +
             "\nTeach accurately. Check your assumptions. Give a concrete example and a short self-check.\n" +
             question,
@@ -252,7 +303,12 @@ export class Engine {
           delta,
         );
         signal.throwIfAborted();
-        db.add("chat", question, answer, { thread, provider: this.name });
+        db.set(
+          "last",
+          String(
+            db.add("chat", question, answer, { thread, provider: this.name }),
+          ),
+        );
         return answer;
       }
     }
