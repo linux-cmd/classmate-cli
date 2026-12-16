@@ -48,3 +48,60 @@ test("menu-only course creation, curriculum and first lesson", async (t) => {
   await key("settings");
   assert.match(ui.lastFrame(), /Go to +Settings/);
 });
+test("menu-only exam configuration, choice navigation and confirmed submission", async (t) => {
+  const db = new Store();
+  db.set(
+    "active",
+    String(
+      db.add("course", "Stats", "/exam", {
+        subject: "Stats",
+        units: ["Data", "Sampling"].map((concept) => ({
+          concept,
+          module: "Exam",
+          objective: "Analyze",
+          requires: [],
+        })),
+      }),
+    ),
+  );
+  const engine = new Engine(db, {
+    ask: async () =>
+      JSON.stringify({
+        questions: ["First item", "Second item"].map((question) => ({
+          question,
+          type: "MCQ",
+          choices: ["One", "Two"],
+          answer: "A",
+          rubric: "Select one",
+          explanation: "Reference key",
+          hint: "Think",
+          skill: "recall",
+          calculation: "none",
+          values: [],
+        })),
+      }),
+  });
+  const ui = render(createElement(App, { engine }));
+  t.after(() => ui.unmount());
+  const key = async (s) => {
+    ui.stdin.write(s);
+    await wait(70);
+  };
+  const down = "\x1b[B",
+    up = "\x1b[A",
+    enter = "\r";
+  await wait(90);
+  for (const s of ["\t", "\t", "\t", down, down, enter]) await key(s);
+  assert.match(ui.lastFrame(), /Configure exam/);
+  for (const s of ["2", "0", "all", "MCQ"]) {
+    await key(s);
+    await key(enter);
+  }
+  assert.match(ui.lastFrame(), /First item/);
+  assert.doesNotMatch(ui.lastFrame(), /Reference key/);
+  for (const s of [enter, down, down, enter]) await key(s);
+  assert.match(ui.lastFrame(), /Second item/);
+  for (const s of [enter, up, enter, down, enter]) await key(s);
+  assert.match(ui.lastFrame(), /100% measured/);
+  assert.equal(db.list("attempt").length, 2);
+});

@@ -452,6 +452,7 @@ export async function learn(
                 db.list("attempt").find((r) => r.title === k)?.id),
         );
       db.set("unit", String(i + 1));
+      db.set("step", String(step));
       if (cached) {
         db.set("last", String(cached.id));
         return cached.body;
@@ -475,7 +476,7 @@ export async function learn(
                 : "Start with a concrete analogy.") +
           "\nTeach one focused lesson, adapting to mistakes. Include a worked example or demonstration and a check. " +
           context +
-          "\nStyle: " +
+          "\nIf a visualization is relevant, end with exactly one optional marker [[lab:normal]], [[lab:histogram]], [[lab:oscillator]], [[lab:circle]], [[lab:quadratic]] or [[lab:sine]]. Never include programs.\nStyle: " +
           tail,
         u.concept,
         signal,

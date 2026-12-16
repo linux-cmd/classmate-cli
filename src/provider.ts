@@ -88,6 +88,8 @@ export function provider(
     if (!r.ok) throw Error("Ollama HTTP " + r.status);
     return r;
   }
+  const sizes = new Map<string, number>();
+  let discovered: string[] | undefined;
   async function models(signal: AbortSignal): Promise<string[]> {
     if (remote) return (await cloud.listModels({ signal })).map((m) => m.slug);
     if (name !== "Ollama")
@@ -96,8 +98,13 @@ export function provider(
       "tags",
       AbortSignal.any([signal, AbortSignal.timeout(5000)]),
     );
-    return ((await r.json()) as { models: { name: string }[] }).models
-      .map((m) => m.name)
+    return (
+      (await r.json()) as { models: { name: string; size?: number }[] }
+    ).models
+      .map((m) => {
+        if (m.size && Number.isFinite(m.size)) sizes.set(m.name, m.size);
+        return m.name;
+      })
       .filter((m) => !/embed|:cloud|-cloud/i.test(m));
   }
   return {
@@ -105,16 +112,23 @@ export function provider(
     async ask(input, signal, delta, schema) {
       if (input.length > 48000)
         throw Error("Context too large. Shorten your request.");
-      const list = await models(signal);
+      const list = (discovered ??= await models(signal));
+      const workload = !!schema || input.length > 5500;
+      const ranked = list
+        .filter((m) => sizes.has(m) && !/base|coder|abliterated/i.test(m))
+        .sort((a, b) => sizes.get(a)! - sizes.get(b)!);
+      const localChoice = workload ? ranked.at(-1) : ranked[0];
       const selected =
         model === "auto"
-          ? (list.find((m) =>
+          ? (localChoice ??
+            list.find((m) =>
               remote
-                ? schema
+                ? workload
                   ? !/mini|nano/i.test(m)
                   : /mini/i.test(m)
                 : (schema ? /^[^:]+:9b$/ : /^[^:]+:4b/).test(m),
-            ) ?? list[0])
+            ) ??
+            list[0])
           : model;
       if (!selected || !list.includes(selected))
         throw Error("No matching model. Check /models and /model auto");
@@ -163,7 +177,14 @@ export function provider(
 }
 export function failure(e: unknown) {
   const x = e as { status?: number; message?: string; code?: string };
-  if (x.status === 429 || x.code === "rate_limit_exceeded")
+  if (
+    x.status === 429 ||
+    [
+      "rate_limit_exceeded",
+      "usage_limit_reached",
+      "usage_limit_exceeded",
+    ].includes(x.code ?? "")
+  )
     return "Usage limit reached. Session saved. /usage to manage, /ollama to opt in locally, or study offline.";
   if (
     [

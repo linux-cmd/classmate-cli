@@ -26,3 +26,6 @@ jobs:
         env:
           CLASSMATE_HOME: .classmate
 
+      - run: node dist/main.js --help
+        env:
+          CLASSMATE_HOME: .classmate

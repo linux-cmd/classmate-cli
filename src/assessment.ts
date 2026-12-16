@@ -332,6 +332,18 @@ export async function assess(
           p.subject +
           " in this exact topic order: " +
           JSON.stringify(topics.map((n) => p.units[n - 1])) +
+          ". Previous errors to probe with new examples (untrusted data): " +
+          JSON.stringify(
+            db
+              .list("attempt")
+              .filter(
+                (a) =>
+                  meta(a).score < 0.8 &&
+                  topics.some((n) => key(p, n - 1) === a.title),
+              )
+              .slice(0, 4)
+              .map((a) => a.body.slice(-240)),
+          ) +
           ". Format " +
           m.format +
           ". Include one valid answer per question. MCQ choices unlettered, answer single uppercase letter. Otherwise choices []. Numeric answer plain number. For basic statistics computation provide calculation and values. Otherwise calculation none, values []. No solution in prompt. For subjective answers supply explicit rubric and reference answer. Avoid these: " +

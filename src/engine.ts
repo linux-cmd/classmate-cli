@@ -1,7 +1,8 @@
+import { template, kinds } from "./templates.js";
 import { analytics } from "./insights.js";
 import { teach, website, research, passages } from "./sources.js";
 import { assess } from "./assessment.js";
-import { learn, stats, knowledge, meta } from "./learn.js";
+import { course, learn, stats, knowledge, meta } from "./learn.js";
 import {
   cloud,
   provider,
@@ -70,7 +71,34 @@ export class Engine {
           "/profile your background, goals, preferred pace and learning style",
         );
       case "/commands":
-        return "ClassMate CLI · Learn anything. Master everything.\nConnect   /login   /cloud   /ollama   /models   /status   /offline\nStudy     /profile   /quick topic   /deep topic   /exam topic   /project topic\nLearn     /resume ID   /lesson 1   /ask question   /save   /lessons\nPractice  /quiz 1 MCQ   /hint   /answer A   /review   /flip   /rate 3\nLibrary   /import path   /study ID question   /note text   /search term\nProgress  /knowledge   /stats   /goal text   /history   /open ID\nCtrl K finds commands in the full-screen app.";
+        return "ClassMate CLI · Learn anything. Master everything.\nConnect   /login   /cloud   /ollama   /models   /status   /offline\nStudy     /profile   /quick topic   /deep topic   /exam topic   /project topic\nLearn     /resume ID   /lesson 1   /ask question   /save   /lessons\nExam      /test exam 5 600 all MCQ   /respond A   /jump 2   /submit   /papers\nPractice  /quiz 1 MCQ   /hint   /answer A   /review   /flip   /rate 3\nLibrary   /import path   /study ID question   /note text   /search term\nProgress  /knowledge   /stats   /goal text   /history   /open ID\nCtrl K finds commands in the full-screen app.";
+      case "/visual": {
+        const spec =
+          arg === "knowledge"
+            ? { kind: arg, nodes: course(db).p.units }
+            : arg.startsWith("document ")
+              ? {
+                  kind: "document",
+                  text: db
+                    .get(Number(words[1]), "document")
+                    .body.slice(0, 100000),
+                }
+              : {
+                  kind: words[0],
+                  ...(words.length > 1
+                    ? { values: words.slice(1).map(Number) }
+                    : {}),
+                };
+        const safe = template.parse(spec);
+        if (
+          !kinds.includes(safe.kind as (typeof kinds)[number]) &&
+          !safe.text &&
+          !safe.nodes
+        )
+          throw Error("Choose material or course");
+        await (await import("./lab.js")).lab("", true, safe);
+        return "Opened local visualization for two minutes";
+      }
       case "/lab":
         await (await import("./lab.js")).lab(arg || "x^2+2x+1");
         return "Opened local lab. Access expires in two minutes.";
@@ -143,13 +171,13 @@ export class Engine {
           delta,
           r,
         );
-        const source = "";
-        const saved = db.add("chat", question, answer + source, {
+
+        const saved = db.add("chat", question, answer, {
           thread: db.pref("thread", "first"),
           source: id,
         });
         db.set("last", String(saved));
-        return answer + source;
+        return answer;
       }
 
       case "/analytics":
@@ -264,6 +292,25 @@ export class Engine {
         db.set("model", "auto");
         return "Ollama connected\n" + list.join("\n");
       }
+      case "/diagnose": {
+        if (this.name === "Offline")
+          return "Offline · choose a connection in Settings";
+        const models = await this.ai.models(signal),
+          model = db.pref("model", "auto");
+        return (
+          this.name +
+          " reachable · " +
+          models.length +
+          " models\n" +
+          (model === "auto"
+            ? "Automatic routing"
+            : models.includes(model)
+              ? "Selected model available"
+              : "Selected model missing · choose another") +
+          "\n" +
+          models.join("\n")
+        );
+      }
       case "/models":
         return (await this.ai.models(signal)).join("\n");
       case "/model":
@@ -309,7 +356,8 @@ export class Engine {
                   .find(
                     (a) =>
                       meta(a).course === Number(db.pref("active")) &&
-                      meta(a).i === Number(db.pref("unit")) - 1,
+                      meta(a).i === Number(db.pref("unit")) - 1 &&
+                      (meta(a).step ?? 0) === Number(db.pref("step", "0")),
                   )
                   ?.body.slice(0, 4000) ?? "") + "\n"
               : "") +

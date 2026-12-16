@@ -1,4 +1,5 @@
-﻿import { createServer } from "node:http";
+import { visual, type Template } from "./templates.js";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { readFileSync, existsSync } from "node:fs";
@@ -7,17 +8,30 @@ import katex from "katex";
 import open from "open";
 const require = createRequire(import.meta.url);
 const css = require.resolve("katex/dist/katex.min.css");
-export async function lab(formula: string, launch = true) {
+export async function lab(
+  formula: string,
+  launch = true,
+  spec: Template = { kind: "quadratic" },
+) {
   const prefix = "/" + randomBytes(24).toString("hex") + "/";
-  const math = katex.renderToString(formula.slice(0, 1500), {
+  const equations: Record<string, string> = {
+    normal: String.raw`f(x)=\frac{1}{\sigma\sqrt{2\pi}}e^{-x^2/(2\sigma^2)}`,
+    quadratic: "y=ax^2+2x+1",
+    circle: "x^2+y^2=1",
+    sine: String.raw`y=\sin(\omega x)`,
+    oscillator: String.raw`x(t)=e^{-bt}\cos(4t)`,
+    histogram: String.raw`n=\sum_i f_i`,
+  };
+  const expression = formula || equations[spec.kind] || "";
+  const math = katex.renderToString(expression.slice(0, 1500), {
     displayMode: true,
     trust: false,
     maxExpand: 250,
     maxSize: 12,
     throwOnError: true,
   });
-  const html = `<!doctype html><meta charset=utf-8><title>ClassMate · Laboratory</title><link rel="stylesheet" href="math.css"><style>body{margin:6vh auto;width:min(90%,880px);font:18px system-ui;background:#18191c;color:#eee}small{letter-spacing:.2em}section{background:#26272b;padding:20px;overflow:auto;margin:24px 0}input{width:60%;accent-color:white}</style><small>CLASSMATE / LABORATORY</small><section>${math}</section><h2>Explore quadratics</h2><p>Change the curvature of y = ax² + 2x + 1</p><label>a <input type=range min=-3 max=3 step=.1 value=1><output>1</output></label><div id="graph"></div><script src="plot.js"></script><script src="demo.js"></script>`;
-  const demo = `const a=document.querySelector('input'),x=Array.from({length:201},(_,i)=>i/20-5);function draw(){document.querySelector('output').value=a.value;Plotly.react('graph',[{x,y:x.map(v=>a.value*v*v+2*v+1),line:{color:'#eeeeee'}}],{paper_bgcolor:'#18191c',plot_bgcolor:'#18191c',font:{color:'#bbb'},yaxis:{range:[-30,30]}},{responsive:true,displaylogo:false})}a.oninput=draw;draw()`;
+  const { html: panel, demo } = visual(spec);
+  const html = `<!doctype html><meta charset=utf-8><title>ClassMate · Laboratory</title><link rel="stylesheet" href="math.css"><style>body{margin:6vh auto;width:min(90%,880px);font:18px system-ui;background:#18191c;color:#eee}small{letter-spacing:.2em}section{background:#26272b;padding:20px;overflow:auto;margin:24px 0}output{margin-left:16px}#graph{height:450px}input{width:60%;accent-color:white}</style><small>CLASSMATE / LABORATORY</small>${expression ? "<section>" + math + "</section>" : ""}${panel}`;
   let host = "";
   const server = createServer((req, res) => {
     const path = req.url ?? "";

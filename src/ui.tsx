@@ -1,3 +1,4 @@
+import { kinds } from "./templates.js";
 import { analytics, pace } from "./insights.js";
 import { sheet } from "./assessment.js";
 import { useEffect, useState, useRef } from "react";
@@ -101,7 +102,12 @@ type Dialog = {
   done: (args: string[]) => void;
   secret?: boolean;
 };
-type View = { title: string; body: string; actions: Action[] };
+type View = {
+  title: string;
+  body: string;
+  actions: Action[];
+  deadline?: number;
+};
 function Menu({
   items,
   cursor,
@@ -152,6 +158,41 @@ export function App({ engine: e }: { engine: Engine }) {
     [palette, toggle] = useState(false),
     [size, resize] = useState(20),
     [error, warn] = useState("");
+  const [back, move] = useState(0),
+    [connection, status] = useState("");
+  const typed = Array.from(input);
+  const caret = Math.max(0, typed.length - back);
+  const readable =
+    modal?.secret && modal.values.length ? typed.map(() => "•") : typed;
+  const deadline = view?.deadline ?? 0;
+  const [now, tick] = useState(Date.now());
+  useEffect(() => {
+    if (!deadline) return;
+    tick(Date.now());
+    const timer = setInterval(() => tick(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [deadline]);
+  const activeProvider = e.name;
+  useEffect(() => {
+    let active = true;
+    status("");
+    if (activeProvider === "ChatGPT")
+      void e
+        .run("/status")
+        .then((s) => {
+          if (active)
+            status(s.includes("plan authorized") ? "Authorized" : "Reconnect");
+        })
+        .catch(() => {
+          if (active) status("Unavailable");
+        });
+    return () => {
+      active = false;
+    };
+  }, [activeProvider, e]);
+  useEffect(() => {
+    if (!input) move(0);
+  }, [input]);
   const controller = useRef<AbortController | null>(null);
   const theme = d.pref("theme"),
     light = theme === "light",
@@ -164,6 +205,7 @@ export function App({ engine: e }: { engine: Engine }) {
     height = Math.max(5, rows - 9);
   const action = (label: string, go: () => void) => ({ label, go });
   function reset() {
+    move(0);
     scroll(0);
     point(0);
     type("");
@@ -176,9 +218,14 @@ export function App({ engine: e }: { engine: Engine }) {
     page((n + pages.length) % pages.length);
     set(null);
   }
-  function display(title: string, body: string, actions: Action[] = []) {
+  function display(
+    title: string,
+    body: string,
+    actions: Action[] = [],
+    deadline?: number,
+  ) {
     reset();
-    set({ title, body, actions });
+    set({ title, body, actions, deadline });
   }
   function dialog(
     title: string,
@@ -247,26 +294,57 @@ export function App({ engine: e }: { engine: Engine }) {
   }
   function tree() {
     const c = course(d);
-    display(c.p.subject, c.outline, [
-      ...(c.next >= 0
-        ? [button("Continue recommended lesson", "/lesson")]
-        : []),
-      action("Diagnostic assessment", () => begin("diagnostic")),
-      ask("Adjust pace or deadline", "/adjust"),
-      ...c.p.units.map((u, i) =>
-        action(i + 1 + "   " + u.concept, () => unit(i + 1)),
-      ),
-      button("Back to courses", "/courses"),
-    ]);
+    const count = c.marks.filter((x) => x === "pass").length;
+    display(
+      c.p.subject,
+      bar(count, c.p.units.length) +
+        " passed     " +
+        Math.round((100 * count) / c.p.units.length) +
+        "%\n" +
+        (c.next < 0
+          ? "Path complete"
+          : "Next    " + c.p.units[c.next].concept) +
+        "\n" +
+        pace(d),
+      [
+        ...(c.next >= 0
+          ? [button("Continue recommended lesson", "/lesson")]
+          : []),
+        action("Diagnostic assessment", () => begin("diagnostic")),
+        ask(
+          "Adjust pace or deadline",
+          "/adjust",
+          "New pace, rigor or deadline YYYY-MM-DD",
+        ),
+        ...c.p.units.map((u, i) =>
+          action(
+            String(i + 1).padStart(2, "0") +
+              "  " +
+              c.marks[i].toUpperCase().padEnd(7) +
+              " " +
+              u.concept,
+            () => unit(i + 1),
+          ),
+        ),
+        button("Back to courses", "/courses"),
+      ],
+    );
   }
   function unit(n: number) {
     const c = course(d),
       u = c.p.units[n - 1];
     display(
       u.concept,
-      u.objective + "\nPrerequisites   " + (u.requires.join(" · ") || "None"),
+      u.module +
+        "\n" +
+        u.objective +
+        "\nPrerequisites   " +
+        (u.requires.join(" · ") || "None"),
       [
         ...lessonButtons(n),
+        ...u.requires.map((k) =>
+          action("Prerequisite · " + c.p.units[k - 1].concept, () => unit(k)),
+        ),
         button("Check understanding", "/quiz " + n + " MCQ"),
         button("Skip known topic", "/skip " + n),
         button("Revisit topic", "/revisit " + n),
@@ -284,7 +362,9 @@ export function App({ engine: e }: { engine: Engine }) {
     return d.list("course").map((r) => {
       const c = course(d, r.id);
       return button(
-        c.outline.split("\n")[1].split(" passed")[0] + "   " + r.title,
+        bar(c.marks.filter((x) => x === "pass").length, c.p.units.length) +
+          "  " +
+          c.p.subject,
         "/resume " + r.id,
       );
     });
@@ -312,6 +392,7 @@ export function App({ engine: e }: { engine: Engine }) {
       button("Use saved ChatGPT plan · sends a test", "/cloud"),
       button("Connect to local Ollama", "/ollama"),
       button("Connection status", "/status"),
+      button("Test provider and models", "/diagnose"),
       button("Choose model", "/models"),
       button("Manage ChatGPT usage", "/usage"),
       button("Study offline", "/offline"),
@@ -397,50 +478,66 @@ export function App({ engine: e }: { engine: Engine }) {
     }
     if (m.status === "paused")
       return display("Paused", result, [button("Resume", "/paper")]);
-    display("Assessment", result, [
-      ...q.choices.map((x, i) =>
-        button(
-          String.fromCharCode(65 + i) + "   " + x,
-          "/respond " + String.fromCharCode(65 + i),
+    display(
+      "Assessment",
+      result,
+      [
+        ...q.choices.map((x, i) =>
+          button(
+            String.fromCharCode(65 + i) + "   " + x,
+            "/respond " + String.fromCharCode(65 + i),
+          ),
         ),
-      ),
-      ...(q.choices.length ? [] : [ask("Enter or replace answer", "/respond")]),
-      ...(m.cursor + 1 < m.items.length
-        ? [button("Next question", "/jump " + (m.cursor + 2))]
-        : []),
-      ...(m.cursor ? [button("Previous question", "/jump " + m.cursor)] : []),
-      button(q.flag ? "Remove flag" : "Flag for review", "/flag"),
-      action("Question navigator", () =>
-        display(
-          "Questions",
-          "Choose a question",
-          m.items.map((a, i) =>
-            button(
-              i +
-                1 +
-                "   " +
-                (a.flag ? "Flagged   " : "") +
-                (a.response ? "Answered   " : "Blank   ") +
-                a.question,
-              "/jump " + (i + 1),
+        ...(q.choices.length
+          ? []
+          : [
+              action("Enter or replace answer", () => {
+                dialog(
+                  "Response",
+                  ["Edit and press Enter to save"],
+                  ([v]) => void run("/respond " + v),
+                );
+                type(q.response);
+              }),
+            ]),
+        ...(m.cursor + 1 < m.items.length
+          ? [button("Next question", "/jump " + (m.cursor + 2))]
+          : []),
+        ...(m.cursor ? [button("Previous question", "/jump " + m.cursor)] : []),
+        button(q.flag ? "Remove flag" : "Flag for review", "/flag"),
+        action("Question navigator", () =>
+          display(
+            "Questions",
+            "Choose a question",
+            m.items.map((a, i) =>
+              button(
+                i +
+                  1 +
+                  "   " +
+                  (a.flag ? "Flagged   " : "") +
+                  (a.response ? "Answered   " : "Blank   ") +
+                  a.question,
+                "/jump " + (i + 1),
+              ),
             ),
           ),
         ),
-      ),
-      ...(m.mode === "practice" ? [button("Hint", "/clue")] : []),
-      ...(!m.seconds && m.mode !== "exam" ? [button("Pause", "/pause")] : []),
-      action("Finish and submit", () =>
-        display(
-          "Submit assessment?",
-          m.items.filter((a) => !a.response).length +
-            " unanswered · answers will lock",
-          [
-            button("Return to questions", "/paper"),
-            button("Submit now", "/submit"),
-          ],
+        ...(m.mode === "practice" ? [button("Hint", "/clue")] : []),
+        ...(!m.seconds && m.mode !== "exam" ? [button("Pause", "/pause")] : []),
+        action("Finish and submit", () =>
+          display(
+            "Submit assessment?",
+            m.items.filter((a) => !a.response).length +
+              " unanswered · answers will lock",
+            [
+              button("Return to questions", "/paper"),
+              button("Submit now", "/submit"),
+            ],
+          ),
         ),
-      ),
-    ]);
+      ],
+      m.deadline,
+    );
   }
   function practice() {
     return [
@@ -528,7 +625,15 @@ export function App({ engine: e }: { engine: Engine }) {
           body: "Explore mathematics in a local browser window.",
           actions: [
             ask("Preview an equation", "/lab", "Enter TeX"),
-            button("Explore quadratics", "/lab"),
+            ...kinds.map((k) => button("Explore " + k, "/visual " + k)),
+            ...(active
+              ? [button("Prerequisite map", "/visual knowledge")]
+              : []),
+            ...d
+              .list("document")
+              .map((r) =>
+                button("Preview " + r.title, "/visual document " + r.id),
+              ),
           ],
         };
       case 6:
@@ -624,19 +729,29 @@ export function App({ engine: e }: { engine: Engine }) {
       if (verb === "/courses")
         return display("Courses", "Select a path", courses());
       if (verb === "/lesson")
-        return display("Lesson " + n, result, [
-          ...lessonButtons(n),
-          button("Practice this lesson", "/test practice 2 0 " + n),
-          ...tools,
-          ...[
-            "Simplify",
-            "Go deeper",
-            "Explain differently",
-            "Demonstrate",
-            "Derive",
-          ].map((t) => button(t, "/lesson " + n + " " + t)),
-          action("Curriculum", tree),
-        ]);
+        return display(
+          "Lesson " + n + " · generated",
+          result.replace(/\[\[lab:[a-z]+\]\]/g, ""),
+          [
+            button("Practice this lesson", "/test practice 2 0 " + n),
+            ...kinds
+              .filter((k) => result.includes("[[lab:" + k + "]]"))
+              .map((k) =>
+                button("Open suggested " + k + " lab", "/visual " + k),
+              ),
+            ...lessonButtons(n),
+            action("Explore in laboratory", () => navigate(5)),
+            ...tools,
+            ...[
+              "Simplify",
+              "Go deeper",
+              "Explain differently",
+              "Demonstrate",
+              "Derive",
+            ].map((t) => button(t, "/lesson " + (arg || n) + " " + t)),
+            action("Curriculum", tree),
+          ],
+        );
       if (["/quiz", "/pending", "/hint"].includes(verb)) {
         const r = d.list("quiz").find((a) => !meta(a).done)!;
         display(
@@ -703,6 +818,15 @@ export function App({ engine: e }: { engine: Engine }) {
           button("Read aloud", "/speak " + arg),
         ]);
       }
+      if (verb === "/import" || verb === "/website") {
+        const id = result.match(/#(\d+)/)?.[1];
+        if (id)
+          return display("Library", result, [
+            button("Read material", "/open " + id),
+            ask("Ask about this material", "/study " + id),
+            ask("Create a course", "/deep #" + id),
+          ]);
+      }
       if (verb === "/listen") {
         navigate(2);
         type("/ask " + result);
@@ -717,6 +841,14 @@ export function App({ engine: e }: { engine: Engine }) {
       );
     } catch (err) {
       set(old);
+      if (
+        value.startsWith("/test ") &&
+        d.pref("paper") &&
+        sheet(d).m.status === "building"
+      )
+        display("Generation paused", "Completed batches are saved.", [
+          button("Resume", "/paper"),
+        ]);
       warn(ac.signal.aborted ? "Cancelled" : failure(err));
       if (!ac.signal.aborted && failure(err).includes("Usage limit"))
         display("Usage limit", failure(err), [
@@ -748,7 +880,12 @@ export function App({ engine: e }: { engine: Engine }) {
     ? "Command palette"
     : modal
       ? modal.title
-      : current.title;
+      : deadline
+        ? current.title +
+          " · " +
+          Math.max(0, Math.ceil((deadline - now) / 1000)) +
+          "s"
+        : current.title;
   const body = palette
     ? "Search destinations, courses and commands"
     : modal
@@ -857,6 +994,15 @@ export function App({ engine: e }: { engine: Engine }) {
           } else form({ ...modal, values });
           return;
         }
+        if (
+          !palette &&
+          v &&
+          !v.startsWith("/") &&
+          view?.deadline !== undefined
+        ) {
+          void run("/respond " + v);
+          return;
+        }
         if (!v || palette) {
           options[selected]?.go();
           return;
@@ -873,9 +1019,17 @@ export function App({ engine: e }: { engine: Engine }) {
         return;
       }
       if (palette) point(0);
-      if (k.backspace || k.delete)
-        type(Array.from(input).slice(0, -1).join(""));
-      else if (!k.ctrl && !k.meta) type(input + clean(s).replaceAll("\n", " "));
+      if (k.leftArrow) move(Math.min(typed.length, back + 1));
+      else if (k.rightArrow) move(Math.max(0, back - 1));
+      else if (k.backspace || k.delete) {
+        if (caret > 0) {
+          typed.splice(caret - 1, 1);
+          type(typed.join(""));
+        }
+      } else if (!k.ctrl && !k.meta) {
+        typed.splice(caret, 0, clean(s).replaceAll("\n", " "));
+        type(typed.join(""));
+      }
     } catch (err) {
       warn(failure(err));
     }
@@ -894,6 +1048,7 @@ export function App({ engine: e }: { engine: Engine }) {
       {side > 0 && (
         <Box
           width={side}
+          flexShrink={0}
           flexDirection="column"
           borderStyle="single"
           borderTop={false}
@@ -922,14 +1077,15 @@ export function App({ engine: e }: { engine: Engine }) {
           <Text> </Text>
         </Box>
       )}
-      <Box flexGrow={1} flexDirection="column" paddingX={2}>
+      <Box width={columns - side} flexDirection="column" paddingX={2}>
         <Text> </Text>
         <Box height={1} justifyContent="space-between">
           <Text bold color={fg} wrap="truncate">
             {clean(heading)}
           </Text>
           <Text color={muted} wrap="truncate">
-            {e.name.toUpperCase()} ·{" "}
+            {e.name.toUpperCase()}{" "}
+            {connection && columns > 90 ? connection : ""} ·{" "}
             {clean(d.pref("model", "auto")).slice(0, 15)}
           </Text>
         </Box>
@@ -980,11 +1136,11 @@ export function App({ engine: e }: { engine: Engine }) {
         <Box borderStyle="round" borderColor={modal ? fg : edge} paddingX={1}>
           <Text wrap="truncate" color={fg}>
             ›{" "}
-            {(modal?.secret && modal.values.length
-              ? "•".repeat(input.length)
-              : input
-            ).slice(-Math.max(8, w - 8))}
-            <Text inverse> </Text>
+            {readable
+              .slice(Math.max(0, caret - Math.max(8, w - 10)), caret)
+              .join("")}
+            <Text inverse>{readable[caret] ?? " "}</Text>
+            {readable.slice(caret + 1).join("")}
             <Text color={muted}>{!input && !busy ? hint : ""}</Text>
           </Text>
         </Box>

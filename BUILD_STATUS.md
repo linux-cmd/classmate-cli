@@ -27,3 +27,4 @@ To resume, run npm run build, npm run check and npm test from the checkout. Keep
 Stage A v0.2.0 started from clean 9dd7485. Windows baseline build, check and all 11 tests passed. Upgrade tests use disposable stores.
 Stage A checkpoint. A copy created by v0.1.0 migrated successfully. 14 tests plus menu-only wizard and first lesson passed.
 Stage B. 19 tests passing. Live ChatGPT sharing and AP course plus exam verified. Improved short exam sampling after first three positions covered one area.
+Stage C. All 26 tests passed locally. Live NASA ingestion and ChatGPT flight explanation, corrected AP exam spanning positions 1, 4 and 7, eight Chrome lab views, and PDF, DOCX, PPTX and XLSX fixtures passed. Final matrix pending.

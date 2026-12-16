@@ -26,7 +26,7 @@ function validateLearningRow(r: Row) {
     case "assessment":
       return sessionSchema.safeParse(m).success;
     case "setting":
-      return /^(paper|active|profile|thread|unit|last|skip:\d+:\d+)$/.test(
+      return /^(paper|active|profile|thread|unit|step|last|skip:\d+:\d+)$/.test(
         r.title,
       );
     case "course":
@@ -163,7 +163,7 @@ pragma user_version=1;commit;`);
       version: 1,
       rows: this.db
         .prepare(
-          "select * from records where kind!='setting' or title in ('paper','active','profile','thread','last','unit') or title like 'skip:%'",
+          "select * from records where kind!='setting' or title in ('paper','active','profile','thread','last','unit','step') or title like 'skip:%'",
         )
         .all(),
     });
