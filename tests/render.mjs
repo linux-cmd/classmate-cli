@@ -41,3 +41,14 @@ test("stream buffers partial Markdown and TeX and preserves long code", () => {
   const s = formatContent("paragraph\n\n".repeat(500) + "Last line", 42);
   assert.equal(s.lines.at(-1), "Last line");
 });
+
+test("plain streaming, metadata suppression and narrow table headers", () => {
+  assert.equal(stablePrefix("Plain prose is arriv"), "Plain prose is");
+  assert.equal(stablePrefix("**part"), "");
+  const text = formatContent(
+    "Hello\n[[activity:{}]]\n\n|One|Two|Three|\n|---|---|---|",
+    24,
+  ).lines.join("\n");
+  assert.match(text, /Three/);
+  assert.doesNotMatch(text, /activity/);
+});

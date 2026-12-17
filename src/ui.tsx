@@ -14,6 +14,7 @@ import { analytics, pace } from "./insights.js";
 import { sheet } from "./assessment.js";
 import { useEffect, useState, useRef } from "react";
 import { Box, Text, render, useWindowSize, useInput, useApp } from "ink";
+import width from "string-width";
 import wrap from "wrap-ansi";
 import { Engine, summary } from "./engine.js";
 import { stats, due, course, knowledge, meta, stages } from "./learn.js";
@@ -51,6 +52,8 @@ const commands = [
   "explore",
   "close",
   "calc",
+  "binomial",
+  "sample",
   "prove",
   "capabilities",
   "quick",
@@ -179,7 +182,10 @@ export function App({ engine: e }: { engine: Engine }) {
     [error, warn] = useState("");
   const [back, move] = useState(0),
     [connection, status] = useState("");
-  const typed = Array.from(input);
+  const typed = Array.from(
+    new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input),
+    (s) => s.segment,
+  );
   const caret = Math.max(0, typed.length - back);
   const readable =
     modal?.secret && modal.values.length ? typed.map(() => "•") : typed;
@@ -232,7 +238,9 @@ export function App({ engine: e }: { engine: Engine }) {
     toggle(false);
     form(null);
   }
+  const studyReturn = useRef<{ view: View; offset: number } | null>(null);
   function navigate(n: number) {
+    studyReturn.current = null;
     reset();
     page((n + pages.length) % pages.length);
     set(null);
@@ -468,6 +476,7 @@ export function App({ engine: e }: { engine: Engine }) {
           ]
         : []),
       action("Mathematics Studio", mathMenu),
+      action("Programming Studio", programMenu),
       action("Simulation Studio", simMenu),
     ];
   }
@@ -476,7 +485,17 @@ export function App({ engine: e }: { engine: Engine }) {
       "Mathematics Studio",
       "Use x, real arithmetic and integer powers 1–12. Open SymPy for equations, functions, calculus and determinants.",
       [
-        button("Solve and plot a quadratic", "/math"),
+        button("Explore a quadratic", "/math"),
+        ask(
+          "Sample statistics",
+          "/sample",
+          "Numbers separated by spaces, e.g. 1 5 6",
+        ),
+        ask(
+          "Binomial probability",
+          "/binomial",
+          "Trials, probability and successes, e.g. 10 0.5 4",
+        ),
         ask("Explore an expression", "/math", "For example x^2-5*x+6"),
         ask(
           "Exact polynomial calculation",
@@ -554,8 +573,12 @@ export function App({ engine: e }: { engine: Engine }) {
       title,
       ["File path", "Passphrase · minimum 12 characters"],
       ([file, pw]) => {
-        if (restore) d.restore(file, pw);
-        else d.backup(file, pw);
+        if (restore) {
+          d.restore(file, pw);
+          studyReturn.current = null;
+          stopLabs();
+          e.selection = undefined;
+        } else d.backup(file, pw);
         display(title, "Completed");
       },
       true,
@@ -611,7 +634,13 @@ export function App({ engine: e }: { engine: Engine }) {
     if (m.status === "complete") {
       const weak = [
         ...new Set(
-          m.items.filter((a) => a.grade!.score < 0.8).map((a) => a.unit),
+          m.items
+            .filter(
+              (a) =>
+                a.grade!.score < 0.8 &&
+                !(a.calculation === "derivative" && a.grade?.uncertain),
+            )
+            .map((a) => a.unit),
         ),
       ];
       return display("Results · unofficial", result, [
@@ -870,17 +899,21 @@ export function App({ engine: e }: { engine: Engine }) {
         ? "Playing local speech · Esc stops"
         : "Preparing…",
     );
-    let text = "";
+    let text = "",
+      lastDraw = 0;
     try {
       const result = await e.run(value, ac.signal, (x) => {
         text += x;
-        if (x.includes("\n"))
+        if (x.includes("\n") || Date.now() - lastDraw > 150) {
+          lastDraw = Date.now();
           set({
             title: "Teaching",
             body: stablePrefix(text) || "Preparing…",
             actions: [],
           });
+        }
       });
+      if (/^\/(restore|erase|delete)\b/.test(value)) studyReturn.current = null;
       const [verb, arg] = value.split(" "),
         n = Number(d.pref("unit")) || 1;
       if (
@@ -910,6 +943,15 @@ export function App({ engine: e }: { engine: Engine }) {
             button(v, "/voice " + v),
           ),
         );
+      if (["/binomial", "/sample"].includes(verb))
+        return display("Computed result", result, [
+          button("Save to notes", "/note " + value + " → " + result),
+          button(
+            "Explain with selected AI",
+            "/ask Explain this result: " + value + " → " + result,
+          ),
+          action("Back to mathematics", mathMenu),
+        ]);
       if (verb === "/calc")
         return display("Exact result", result, [
           button("Save to notes", "/note " + value.slice(6) + " → " + result),
@@ -954,6 +996,11 @@ export function App({ engine: e }: { engine: Engine }) {
                 }),
               ]
             : []),
+          ...(verb === "/math"
+            ? [action("View saved results", mathMenu)]
+            : verb === "/program" || verb === "/python"
+              ? [action("View saved programs", programMenu)]
+              : []),
           button("Close laboratory sessions", "/close"),
           action("Browse laboratories", () => navigate(5)),
         ]);
@@ -1038,6 +1085,7 @@ export function App({ engine: e }: { engine: Engine }) {
       if (verb === "/open") {
         const r = d.get(Number(arg));
         return display(r.kind, result, [
+          ...(["lesson", "chat"].includes(r.kind) ? openTools(r.body) : []),
           ...(r.kind === "document"
             ? [
                 ask("Study this material", "/study " + arg),
@@ -1146,12 +1194,12 @@ export function App({ engine: e }: { engine: Engine }) {
         "\n\n" +
         modal.fields[modal.values.length]
       : current.body;
-  const body = rawBody.replace(/\[\[activity:.{1,1100}?\]\]/g, "");
+  const body = rawBody.replace(/\[\[(?:activity|lab):.{1,1100}?\]\]/g, "");
   const reading =
     !!view &&
     !palette &&
     !modal &&
-    /^(Teaching|Tutor|Lesson|chat|lesson|note|document|Results|Feedback|Quick practice|Assessment)/i.test(
+    /^(Teaching|Tutor|Lesson|chat|lesson|note|document|Results|Feedback|Quick practice|Assessment|Recall|Rate recall|card)/i.test(
       view.title,
     );
   const { lines, formulas } = useMemo(
@@ -1166,7 +1214,7 @@ export function App({ engine: e }: { engine: Engine }) {
           },
     [body, w, reading],
   );
-  const options =
+  const readingOptions =
     reading && !busy && formulas.length
       ? [
           ...baseOptions,
@@ -1187,6 +1235,40 @@ export function App({ engine: e }: { engine: Engine }) {
           ),
         ]
       : baseOptions;
+  const inReading =
+    reading && /^(chat|lesson|tutor|results|feedback)/i.test(view?.title ?? "");
+  useEffect(() => {
+    if (inReading && !busy && view) studyReturn.current = { view, offset };
+  }, [inReading, busy, view, offset]);
+  const options =
+    !palette &&
+    !busy &&
+    !modal &&
+    !inReading &&
+    view &&
+    studyReturn.current &&
+    [
+      "Laboratory",
+      "Equations",
+      "Mathematics Studio",
+      "Programming Studio",
+      "Simulation Studio",
+      "Exact result",
+      "Computed result",
+      "Derivative practice",
+    ].includes(view.title)
+      ? [
+          action("Return to study", () => {
+            const previous = studyReturn.current;
+            if (previous) {
+              reset();
+              set(previous.view);
+              scroll(previous.offset);
+            }
+          }),
+          ...readingOptions,
+        ]
+      : readingOptions;
   const mh =
     modal || busy
       ? 0
@@ -1328,6 +1410,10 @@ export function App({ engine: e }: { engine: Engine }) {
   });
   if (columns < 38 || rows < 15)
     return <Text>ClassMate · resize to 38 × 15</Text>;
+  let visibleStart = caret;
+  let room = w - 7;
+  while (visibleStart > 0 && (room -= width(readable[visibleStart - 1])) >= 0)
+    visibleStart--;
   const hint = modal
     ? "Enter response"
     : palette
@@ -1427,10 +1513,7 @@ export function App({ engine: e }: { engine: Engine }) {
         </Text>
         <Box borderStyle="round" borderColor={modal ? fg : edge} paddingX={1}>
           <Text wrap="truncate" color={fg}>
-            ›{" "}
-            {readable
-              .slice(Math.max(0, caret - Math.max(8, w - 10)), caret)
-              .join("")}
+            › {readable.slice(visibleStart, caret).join("")}
             <Text inverse>{readable[caret] ?? " "}</Text>
             {readable.slice(caret + 1).join("")}
             <Text color={muted}>{!input && !busy ? hint : ""}</Text>

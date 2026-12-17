@@ -1,4 +1,4 @@
-﻿import test from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { calculate, compare, evaluate, expression } from "../dist/math.js";
 import { simulate, models, suggested } from "../dist/activities.js";
@@ -97,4 +97,13 @@ test("Studio restricts origins, files and note writes, expires idle sessions", a
   );
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(idle.server.listening, false);
+});
+
+test("Sample statistics and binomial probabilities require no provider", async () => {
+  const e = new Engine(new Store());
+  assert.match(await e.run("/sample 1 2 3"), /Mean 2\nMedian 2\nSample SD 1/);
+  assert.match(await e.run("/binomial 10 0.5 4"), /105\/512/);
+  assert.match(await e.run("/binomial 5 0 0"), /= 1 ≈/);
+  await assert.rejects(e.run("/binomial 8 0.5 9"));
+  await assert.rejects(e.run("/sample 1 Infinity"));
 });

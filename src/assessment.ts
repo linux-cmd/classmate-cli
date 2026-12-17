@@ -217,12 +217,17 @@ export function promptFor(m: Session) {
 }
 function report(m: Session) {
   const scores = new Map<number, number[]>();
-  for (const q of m.items)
+  const scored = m.items.filter(
+    (q) => q.calculation !== "derivative" || !q.grade?.uncertain,
+  );
+  for (const q of scored)
     scores.set(q.unit, [...(scores.get(q.unit) ?? []), q.grade!.score]);
   return [
     "Practice material · unofficial · " +
-      pct(mean(m.items.map((q) => q.grade!.score))) +
-      " measured",
+      (scored.length
+        ? pct(mean(scored.map((q) => q.grade!.score))) + " measured"
+        : "No conclusive score") +
+      (scored.length < m.items.length ? " · inconclusive items excluded" : ""),
     ...[...scores].map(
       ([n, a]) =>
         "Unit " +
@@ -248,7 +253,9 @@ function report(m: Session) {
         "   Key: " +
         q.answer +
         "   " +
-        pct(q.grade!.score) +
+        (q.calculation === "derivative" && q.grade!.uncertain
+          ? "Unscored"
+          : pct(q.grade!.score)) +
         "\n" +
         (q.verified
           ? q.calculation === "derivative"
@@ -434,7 +441,7 @@ export async function assess(
           score: Number(same === true),
           feedback:
             same === undefined
-              ? "Inconclusive · unsupported expression (no credit)"
+              ? "Inconclusive · unsupported expression (unscored)"
               : same
                 ? "Symbolically equivalent"
                 : "Not equivalent over all real x",

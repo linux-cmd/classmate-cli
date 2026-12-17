@@ -1,3 +1,5 @@
+import { mean, median, sampleStandardDeviation } from "simple-statistics";
+import { binomial } from "./math.js";
 import { studio, stopLabs, installed } from "./studio.js";
 import { calculate, compare, polynomial, expression } from "./math.js";
 import { template, kinds } from "./templates.js";
@@ -65,6 +67,8 @@ export class Engine {
           throw Error(
             "To permanently delete study data use /erase DELETE ALL LEARNING DATA. Sign out separately.",
           );
+        stopLabs();
+        this.selection = undefined;
         db.transaction(() => db.db.exec("delete from records"));
         return "Study data erased. /logout removes ChatGPT credentials.";
       case "/profile":
@@ -74,7 +78,7 @@ export class Engine {
           "/profile your background, goals, preferred pace and learning style",
         );
       case "/commands":
-        return "ClassMate CLI · Learn anything. Master everything.\nConnect   /login   /cloud   /ollama   /models   /status   /offline\nStudy     /profile   /quick topic   /deep topic   /exam topic   /project topic\nLearn     /resume ID   /lesson 1   /ask question   /save   /lessons\nExam      /test exam 5 600 all MCQ   /respond A   /jump 2   /submit   /papers\nPractice  /quiz 1 MCQ   /hint   /answer A   /review   /flip   /rate 3\nLibrary   /import path   /study ID question   /note text   /search term\nProgress  /knowledge   /stats   /goal text   /history   /open ID\nStudio    /math   /calc diff x^2   /prove x^2 | 2*x   /simulate sampling   /explore   /python statistics   /close   /capabilities\nCtrl K finds commands in the full-screen app.";
+        return "ClassMate CLI · Learn anything. Master everything.\nConnect   /login   /cloud   /ollama   /models   /status   /offline\nStudy     /profile   /quick topic   /deep topic   /exam topic   /project topic\nLearn     /resume ID   /lesson 1   /ask question   /save   /lessons\nExam      /test exam 5 600 all MCQ   /respond A   /jump 2   /submit   /papers\nPractice  /quiz 1 MCQ   /hint   /answer A   /review   /flip   /rate 3\nLibrary   /import path   /study ID question   /note text   /search term\nProgress  /knowledge   /stats   /goal text   /history   /open ID\nStudio    /sample 1 2 3   /binomial 10 0.5 4   /math   /calc diff x^2   /prove x^2 | 2*x   /simulate sampling   /explore   /python statistics   /close   /capabilities\nCtrl K finds commands in the full-screen app.";
       case "/focus": {
         const target = this.selection;
         if (!target) throw Error("Choose Send to terminal on a concept first.");
@@ -98,6 +102,29 @@ export class Engine {
             : "Text fallback · playback requires say or espeak-ng") +
           "\nOffice and PDF · MarkItDown   OCR · Tesseract"
         );
+      case "/binomial":
+        return binomial(arg);
+      case "/sample": {
+        const a = arg.split(/[ ,]+/).map(Number);
+        if (
+          !/^-?\d+(?:\.\d+)?(?:[ ,]+-?\d+(?:\.\d+)?)+$/.test(arg) ||
+          a.length > 500 ||
+          a.some((x) => !Number.isFinite(x) || Math.abs(x) > 1e10)
+        )
+          throw Error(
+            "Use 2–500 numbers separated by spaces, magnitude at most 10^10",
+          );
+        return (
+          "Computed sample · n = " +
+          a.length +
+          "\nMean " +
+          mean(a) +
+          "\nMedian " +
+          median(a) +
+          "\nSample SD " +
+          sampleStandardDeviation(a)
+        );
+      }
       case "/calc":
         return "Exact polynomial over the reals · " + calculate(arg);
       case "/prove": {
@@ -349,6 +376,8 @@ export class Engine {
             "Use /restore REPLACE file to overwrite all learning data",
           );
         db.restore(words.slice(1).join(" "));
+        stopLabs();
+        this.selection = undefined;
         return "Restored. Choose a provider again.";
       case "/delete":
         if (words[1] !== "DELETE")

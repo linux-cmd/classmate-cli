@@ -1,4 +1,4 @@
-﻿import Fraction from "fraction.js";
+import Fraction from "fraction.js";
 export type Expr = { op: string; l?: Expr; r?: Expr };
 export function expression(source: string): Expr {
   if (source.length > 300) throw Error("Expression exceeds 300 characters");
@@ -178,4 +178,35 @@ export function calculate(input: string) {
   const n = expression(derived ? input.slice(5) : input);
   const p = polynomial(n);
   return printPoly(derived ? derivative(p) : p);
+}
+
+export function binomial(args: string) {
+  const [trials, p, count, ...extra] = args.trim().split(/\s+/);
+  const n = Number(trials),
+    k = Number(count);
+  if (
+    extra.length ||
+    !/^\d+$/.test(trials) ||
+    !/^\d+$/.test(count) ||
+    !/^(?:0(?:\.\d{1,8})?|1(?:\.0{1,8})?)$/.test(p) ||
+    n < 1 ||
+    n > 100 ||
+    k > n
+  )
+    throw Error(
+      "Use n p k with 1–100 independent trials, probability 0–1 (up to 8 decimals), and 0–n successes.",
+    );
+  let result = new Fraction(1);
+  for (let i = 1; i <= k; i++) result = result.mul(n - i + 1).div(i);
+  const chance = new Fraction(p);
+  for (let i = 0; i < n; i++)
+    result = result.mul(i < k ? chance : new Fraction(1).sub(chance));
+  const exact = result.toFraction();
+  return (
+    "Binomial · independent trials with fixed probability\nP(X = " +
+    k +
+    ") = " +
+    exact +
+    (exact.length < 120 ? " ≈ " + Number(result.valueOf()).toPrecision(10) : "")
+  );
 }

@@ -104,7 +104,7 @@ const split = (s: string, w: number) =>
 export function formatContent(raw: string, columns: number) {
   const w = Math.max(12, columns),
     formulas: string[] = [];
-  const source = safe(raw);
+  const source = safe(raw).replace(/\[\[(?:activity|lab):.{1,1100}?\]\]/g, "");
   const inline = (n: Nodes): string => {
     const content =
       "children" in n
@@ -137,6 +137,7 @@ export function formatContent(raw: string, columns: number) {
   };
   function block(n: Nodes, space: number, depth = 0): string[] {
     if (depth > 24) return split(inline(n), space);
+    if (space < 7) return split(inline(n), Math.max(5, space));
     const nested = (items: Nodes[], available = space) =>
       items.flatMap((x) => block(x, available, depth + 1));
     switch (n.type) {
@@ -191,6 +192,7 @@ export function formatContent(raw: string, columns: number) {
           r.children.map((c) => inline(c).trim()),
         );
         const count = Math.max(...rows.map((r) => r.length));
+        if (rows.length === 1) return split(rows[0].join(" │ "), space);
         if (count * 10 - 3 > space)
           return rows
             .slice(1)
@@ -256,8 +258,16 @@ export function formatContent(raw: string, columns: number) {
 }
 export function stablePrefix(s: string) {
   const end = s.lastIndexOf("\n");
-  if (end < 0) return "";
-  let visible = s.slice(0, end);
+  const tail = s.slice(end + 1);
+  // Stream complete words only in plain prose. Hold markup until its line closes.
+  const lastSpace = tail.lastIndexOf(" ");
+  const partial =
+    lastSpace > 0 &&
+    !/[\\$*_[\]~\x60|<>#]/.test(tail) &&
+    !/^\s*(?:[-+]|\d+\.)\s/.test(tail);
+  let visible = partial
+    ? s.slice(0, end + 1 + lastSpace)
+    : s.slice(0, Math.max(end, 0));
   for (const [open, close] of [
     ["$$", "$$"],
     ["\\[", "\\]"],

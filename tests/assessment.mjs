@@ -224,3 +224,27 @@ test("100-question timed AP fixture checkpoints, resumes and grades only once", 
   assert.equal(sheet(restored).m.status, "complete");
   assert.equal(restored.list("attempt").length, 100);
 });
+
+test("Symbolic grading excludes inconclusive answers from evidence", async () => {
+  const db = new Store();
+  create(db, "Fusion");
+  const items = [
+    [0, 2, 1],
+    [0, 0, 1],
+  ].map((values) => ({
+    ...q,
+    type: "reasoning",
+    choices: [],
+    calculation: "derivative",
+    values,
+  }));
+  const e = new Engine(db, fake({ questions: items }));
+  await e.run("/test practice 2");
+  await e.run("/respond 2*(x+1)");
+  await e.run("/jump 2");
+  await e.run("/respond 2*x*x/x");
+  const result = await e.run("/submit");
+  assert.match(result, /100% measured · inconclusive items excluded/);
+  assert.equal(db.list("attempt").length, 1);
+  assert.equal(sheet(db).m.items[0].grade.score, 1);
+});
