@@ -11,3 +11,4 @@
 - Document mocked versus live results separately. Update BUILD_STATUS.md for handoff.
 
 - Only the static studio kernel may run in the local Pyodide worker. Interpret numeric exercises through the bounded AST allowlist on explicit Run. Never evaluate input as Python, JS or host commands. Preserve the origin, nonce, CSP, asset list, worker termination and output limits. Test malformed requests and blocked operations.
+- Keep studio checks opt-in with npm run setup:studio and npm run test:studio on a Chrome host. Preserve the telemetry-free local examples, note-only saves, terminal approval for graph navigation and isolated test profiles. Validate real terminal widths separately from Ink snapshots.

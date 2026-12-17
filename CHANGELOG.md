@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0-preview.1 · Interactive Learning
+
+- Render GFM, highlighted code, aligned or stacked tables and Unicode math in the terminal. Reopen original formulas in KaTeX and resume at the previous reading position.
+- Explore expressions, sample statistics and binomial probabilities offline. Grade polynomial derivatives by exact identity.
+- Add opt-in SymPy and constrained Python exercises, eight simulation models, a searchable concept graph and a Windows dictation workflow.
+- Add local Chrome verification, a timed 100-question fixture and Ink resize tests. Preserve schema 2 and the official connection.
+- Preview limitations include unverified microphone and speaker hardware, restricted programming syntax and browser resource limits.
+
 ## 0.2.0 · Intelligence & Interface
 
 - Menu-driven learning, guided course creation, interactive assessment review and compact terminal layouts.

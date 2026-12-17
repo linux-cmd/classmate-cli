@@ -1,4 +1,4 @@
-# ClassMate CLI 0.2.0
+# ClassMate CLI 0.3.0-preview.1 · Interactive Learning
 
 **Learn anything. Master everything.**
 
@@ -24,6 +24,10 @@ On Windows PowerShell 5 run each step separately, using `npm.cmd run install:loc
 
 Launch **`classmate`** in an interactive terminal. Try `classmate.cmd` if PowerShell blocks script shims. For one-shot use try `classmate /stats` or `classmate "How do airplanes fly?"`. Run `npm unlink -g classmate-cli` to remove the link.
 
+## Upgrade from 0.2.0
+
+Back up first. In a clean checkout, run `git pull --ff-only` and `npm run install:local`. Schema 2 and the credential directory are unchanged. Use the same version to restore new derivative assessments.
+
 ## Upgrade from 0.1.0
 
 Export a backup outside the checkout before opening a valuable study database. If you have a clean checkout on main, use `git pull --ff-only` and `npm run install:local`. On first launch schema 2 adds indexes transactionally. The previous binary cannot open the upgraded file. The official connection and credential directory are unchanged.
@@ -42,7 +46,7 @@ Export a backup outside the checkout before opening a valuable study database. I
 
 **Practice** offers diagnostic, practice and exam sessions. Choose 1–100 questions, a timer in minutes (zero for untimed), the course positions and a format. Use all for broad coverage, or repeat indices such as 1,1,2,3 to weight topics. Course positions refer to your generated path and may differ from school unit numbers. Choose answers, edit them, flag questions and navigate before confirming submission. Only practice has hints. Untimed diagnostics and practice can pause. Timers continue while closed and late answers are rejected. Reopen a session in Practice to resume generation, grading or review.
 
-Scores are unofficial practice results. Locally constructed mean, median and sample standard deviation items use recomputed keys. Other objective keys are model-generated. Rubric grades for essays, short answers, mathematical reasoning and FRQs are provisional. Check disputed items with your instructor or source.
+Scores are unofficial practice results. Mean, median, sample SD, sample variance, sum and range items with supplied data use recomputed keys. Supported derivative items use exact polynomial comparison. Inconclusive derivative answers are excluded from scoring. Other objective keys are model-generated. Rubric grades for essays, short answers, mathematical reasoning and FRQs are provisional. Check disputed items with your instructor or source.
 
 ### Keyboard and one-shot examples
 
@@ -88,10 +92,67 @@ Import a local file with `/import path`. Use `/library` to find its ID. Try `/st
 - For PDF, DOCX, PPTX, XLSX and saved HTML, install `python -m pip install "markitdown[pdf,docx,pptx,xlsx]==0.1.10"` in an activated environment. ClassMate also detects a checkout-local `.converters` virtual environment. PNG and JPEG require Tesseract on PATH. Use trusted files and converters. Scanned PDFs may need separate OCR.
 - Import a public HTTPS page with /website URL. Direct HTML responses only, up to 1.5 MB. Redirects and private destinations are rejected.
 - For search set `CLASSMATE_SEARXNG` to a loopback SearXNG instance with JSON enabled. `/research query` saves result URLs and snippets. The search engine can forward queries upstream. ClassMate also attempts to fetch up to three public result pages. Use /study on a page for synthesis. Enable automatic lookup in Settings only if you consent to forwarding relevant queries. It defaults off.
-- `/lab x^2+2x+1` opens a local KaTeX preview plus a separate adjustable quadratic demo. The preview accepts TeX. The graph uses the demo equation. Laboratory also offers sine waves, normal density, histograms, a unit circle, damped oscillations, a linked prerequisite map and document previews. Try /visual histogram 2 3 3 7 9. Lesson suggestions open only after selection. The server expires after two minutes.
+- `/lab x^2+2x+1` plots the entered expression. Other TeX opens a standalone KaTeX preview. The legacy laboratory offers sine waves, normal density, histograms, a unit circle, damped oscillations, a linked prerequisite map and document previews. Try /visual histogram 2 3 3 7 9. Lesson suggestions open only after selection. These legacy sessions expire after two minutes of inactivity.
 - `/speak ID` reads up to 1,600 characters via Windows Speech, macOS say or espeak-ng. On Windows, `/listen` requests one utterance and pre-fills a tutor question for review before submission.
 
 ![Local normal distribution lab with an adjustable standard deviation](docs/lab.png)
+
+## Interactive Learning preview
+
+Use **Laboratory** or choose a studio inside a lesson. Select **Return to study** to resume reading. PgUp and PgDn scroll long explanations. Markdown, highlighted code, tables and Unicode math reflow on resize. **Open equations in KaTeX** shows typeset notation for supported expressions. The original answer stays in your study database.
+
+![A locally generated calculus explanation in Ink](docs/lesson.png)
+
+![Laboratory menu](docs/laboratory.png)
+
+### Optional local runtime
+
+Run `npm run setup:studio` in this checkout to opt into downloading Pyodide and two verified wheels for SymPy and mpmath. On Windows use `npm.cmd` if necessary. Reopen the studio after setup. Check `/capabilities` for runtime status. No Python installation, account or model download is required for local calculation. The application still starts without these assets.
+
+### Mathematics
+
+Open **Mathematics Studio**, enter `x^2-5*x+6`, select **solve**, then **Run**. The plot samples the original expression. The two real roots are 2 and 3. Use **Save to notes** and, back in ClassMate, **View saved results** to request a separate AI explanation. Only choose the AI action if you want to send the result to the selected provider.
+
+![A quadratic, its roots and the corresponding graph](docs/math.png)
+
+| Try in ClassMate | What happens |
+| --- | --- |
+| `/calc (x+1)^2-1/3` | Exact polynomial expansion over rational coefficients |
+| `/calc diff x^3` | Exact polynomial derivative |
+| `/prove (x+1)^3 \| 3*(x+1)^2` | Grade a derivative by coefficient identity |
+| `/sample 1 2 3` | Sample mean, median and sample standard deviation |
+| `/binomial 10 0.5 4` | Probability of exactly four successes in ten independent trials |
+| `/math sin(x)/x` | Choose **limit** at zero in the browser |
+| `/math [[1,2],[3,4]]` | Choose **determinant** for an integer square matrix up to 4 × 4 |
+
+Use real x, explicit multiplication, positive powers 1–12, pi, sin, cos, exp, log and sqrt. Solve sets the input equal to zero. SymPy provides factoring, simplification, derivatives, indefinite integrals, two-sided limits at integer points, approximations and solution sets. It can leave operations unevaluated. The displayed domain refers to the input. Check endpoints and restrictions on transformed expressions. Graphs are sampled over −10 to 10 and may miss singularities. No automatic proof of intermediate steps is implied. Without the download, polynomial expansion, differentiation, statistics, probability and plotting still work.
+
+### Programming
+
+Open **Programming Studio → Practice statistics**. Replace the starter with the following and select **Run**.
+
+```python
+answer = sum(values) / len(values)
+print(answer)
+```
+
+![Local numeric exercise running in CodeMirror](docs/python.png)
+
+The six sets of exercises use a restricted numeric subset. Try assignments, lists, indexing, arithmetic, sum, len, min, max, abs, round, sqrt, sorted and print. Every exercise supplies two visible test cases. **Save to notes** retains your source. Reopen it from Programming Studio or with `/program NOTE_ID`. No automatic execution, imports, loops, file access, arbitrary packages or general Python runtime access are available. Test feedback alone earns no XP. Read the [execution boundary](docs/architecture.md#studio-execution-boundary).
+
+### Experiments and concepts
+
+Try `/simulate projectile`, pin a comparison, then change the initial angle of a thrown ball. Use **Play** and **Pause** to trace the curve. Save the parameters as a note. The other models cover pendulums, ideal RC charging, wave interference, normal sampling distributions, regression residuals, left sums and elliptical orbits. These are simplified teaching models. Playback traces samples and does not represent real time.
+
+![Comparing model settings in the simulation studio](docs/projectile.png)
+
+[Sampling distribution example](docs/sampling.png) · In **Knowledge Explorer**, filter the active path or all courses. Select a concept, click **Send to terminal**, then choose **Open selected concept** in ClassMate to review its lessons. Evidence counts reflect the recent observations used for estimates. Opening a studio does not count as mastery.
+
+New studio sessions use random loopback URLs. Keep them private. Choose **Close session**, use `/close` in the launching app, or allow 15 minutes of inactivity. One-shot studio commands stay running while serving the page. Ctrl+C ends the session.
+
+### Voice Tutor
+
+On Windows select **Voice Tutor → Start recording** to use the default microphone. Enter stops capture, Esc cancels and recording stops after 40 seconds. Review and edit the transcript before Enter submits it. Use **Read aloud**, Esc to interrupt, then **Voice follow-up** for another turn. Choose a Windows voice and rate from −5 to 5. Install the appropriate Windows speech language and allow microphone access if needed. No audio file is saved by ClassMate. Microphone and audible playback need device verification. Text remains available on all platforms.
 
 ## Privacy and recovery
 
@@ -103,4 +164,4 @@ Use Settings → Encrypted backup and choose a unique passphrase of at least 12 
 
 ## Develop
 
-Run `npm ci`, `npm run build`, `npm run check` and `npm test`. CI exercises mock providers and loopback fixtures without a personal account. See [verification notes](BUILD_STATUS.md) for live checks, known gaps and next steps.
+Run `npm ci`, `npm run build`, `npm run check` and `npm test`. With local Chrome installed and the optional runtime ready, run `npm run test:studio`. CI exercises mock providers and loopback fixtures without a personal account. See [verification notes](BUILD_STATUS.md) for live checks, known gaps and next steps.

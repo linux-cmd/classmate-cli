@@ -20,5 +20,5 @@
                    │  ╭──────────────────────────────────────────────────────────────────────────╮
                    │  │ ›  What do you want to learn?                                            │
                    │  ╰──────────────────────────────────────────────────────────────────────────╯
-  dark 0.2         │   Ctrl K Search Tab Navigate Esc Back Ctrl C Exit
+  dark 0.3         │   Ctrl K Search Tab Navigate Esc Back Ctrl C Exit
                    │
