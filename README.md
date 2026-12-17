@@ -1,4 +1,4 @@
-# ClassMate CLI 0.3.0-preview.1 · Interactive Learning
+# ClassMate CLI 0.3.1-preview.1 · Live Tutor & Stabilization
 
 **Learn anything. Master everything.**
 
@@ -23,6 +23,36 @@ git clone https://github.com/linux-cmd/classmate-cli.git && cd classmate-cli && 
 On Windows PowerShell 5 run each step separately, using `npm.cmd run install:local`. The command installs dependencies, compiles the SDK and app, and links the checkout to your npm bin directory. Keep the folder in place. If your npm prefix is unwritable, use `npm ci`, `npm run build`, then `npm start` in the checkout.
 
 Launch **`classmate`** in an interactive terminal. Try `classmate.cmd` if PowerShell blocks script shims. For one-shot use try `classmate /stats` or `classmate "How do airplanes fly?"`. Run `npm unlink -g classmate-cli` to remove the link.
+
+## Live Tutor preview
+
+![Live Tutor showing an AP Statistics review in the terminal](docs/live-tutor.png)
+
+Upgrading from 0.3.0? Run `git pull --ff-only` in a clean checkout and repeat `npm run install:local`. No schema migration or new sign-in is required. Voice is optional.
+
+Open **AI Tutor → Live Tutor**, select it from a lesson or find it with **Ctrl+K**. Type a question and press Enter. Use Tab to reach controls, Enter to change a selection, PgUp/PgDn to read and Esc to interrupt or go back. Choose a mode such as Socratic tutoring or oral examination. In Practice, dictate a written answer and confirm it for grading when the paper is submitted. Conversation alone earns no mastery credit.
+
+### Local neural speech
+
+Tested on Windows x64 with Python 3.12 and an RTX 4070 SUPER. The installer also accepts Linux x64 with compatible wheels. It creates a separate `.voice` environment in the checkout. **The download flag approves several GB of CUDA wheels, local voices and English recognition files.** Check the [third-party terms](THIRD_PARTY_NOTICES.md) first. The installer includes both engines even if you plan to use only CPU speech.
+
+```sh
+npm run setup:voice -- --download
+npm run doctor:voice
+npm run test:voice
+npm run test:voice -- --cpu
+```
+
+Diagnostics check model hashes and report GPU availability. Both tests use generated audio in memory. To list audio device IDs separately, run `npm run doctor:voice -- --devices`. If Windows PowerShell blocks npm, use `npm.cmd`.
+
+- Choose **Qwen** for CUDA, **Kokoro** for CPU, system speech where available or text. Select **Warm voice** before a session to load a neural engine. Qwen needs at least 3,000 MiB free on the first GPU at startup. If another model is competing for memory, choose Kokoro. Voice selection, rate and device controls depend on the engine.
+- Choose **Record** to start the microphone. Enter finishes capture or wait for silence. Review and edit the transcript. Enter sends the accepted text to the selected provider. Esc cancels. Only confirmed text and normal learning context go to the provider. ClassMate keeps audio in memory.
+- **Pause** and **Resume** control neural playback. **Interrupt & record** stops the current turn before listening. The level bar reflects audio samples. The timer measures generated audio availability, excluding speaker latency. This is turn-based speech. Physical capture, speaker playback and perceived quality still need validation.
+- If speech fails, keep studying by text. Changing the voice engine leaves the AI provider unchanged. Interrupted turns are labeled in history.
+
+### Optional Voicebox export
+
+Set `CLASSMATE_VOICEBOX` to your explicitly trusted `http://127.0.0.1:PORT` and run `/voicebox` to list profiles. With a model already available, `/voicebox-save VOICE_NUMBER RECORD_ID` sends up to 1,600 normalized characters from a chat, note or lesson to that local service. **Voicebox retains the generated item in its history.** Play it there. This adapter supports complete utterances only. Leave access controls enabled. Only fixture tests have been run for this adapter.
 
 ## Upgrade from 0.2.0
 
@@ -150,7 +180,7 @@ Try `/simulate projectile`, pin a comparison, then change the initial angle of a
 
 New studio sessions use random loopback URLs. Keep them private. Choose **Close session**, use `/close` in the launching app, or allow 15 minutes of inactivity. One-shot studio commands stay running while serving the page. Ctrl+C ends the session.
 
-### Voice Tutor
+### Windows system dictation · Voice Tutor
 
 On Windows select **Voice Tutor → Start recording** to use the default microphone. Enter stops capture, Esc cancels and recording stops after 40 seconds. Review and edit the transcript before Enter submits it. Use **Read aloud**, Esc to interrupt, then **Voice follow-up** for another turn. Choose a Windows voice and rate from −5 to 5. Install the appropriate Windows speech language and allow microphone access if needed. No audio file is saved by ClassMate. Microphone and audible playback need device verification. Text remains available on all platforms.
 

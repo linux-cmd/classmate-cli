@@ -1,6 +1,36 @@
-# 0.3.1 · Live Tutor validation
+# ClassMate CLI 0.3.1-preview.1 · Live Tutor & Stabilization
 
-Baseline aee4cb6 passed build, check and all 45 tests. Python 3.12 isolated speech environment. Audio verification restricted to memory, no microphone or speaker use. Verified Qwen CustomVoice Q8 and Kokoro int8 audio before end of a paced stream, Whisper keyword loopback and pause/cancel. Live momentum turn completed via ChatGPT and Kokoro. Device tests excluded. Final checks pending.
+**Prerelease.** Tested code b62fc3e. Run `npm run install:local` and launch `classmate`. See the [voice setup and privacy guide](README.md#live-tutor-preview) and [actual Ink capture](docs/live-tutor.png). No SQLite schema change. Preserve the existing sign-in and use disposable CLASSMATE_HOME directories for testing.
+
+## Validation
+
+- Baseline aee4cb6 passed build, check and 45 tests. Windows final clean install and link, build, check, 60 application tests, 3 Python playback tests, installed launcher capabilities and differentiation passed. The [code matrix](https://github.com/linux-cmd/classmate-cli/actions/runs/49964021852) passed on Windows, macOS and Ubuntu. Local Chrome studio checks passed five scenarios. The optional studio job is skipped on push. CI uses fixtures and no physical devices.
+- Windows Terminal ran the lesson fixture at 120 columns with 122 lines and maximum content width 116. Logical widths 60, 80, 100, 120 and 160 stayed within budget. These were renderer widths in one terminal, not five physical window sizes. Coverage includes calculus, AP equations, tables, grouped powers, fractions, matrices, piecewise expressions, nested lists, code, Unicode, incomplete streams, ANSI safety and Ink resize/scroll. Complex notation still benefits from KaTeX.
+- Real ChatGPT requests used existing subscription authorization. No new login was necessary. Airplanes, momentum and AP Statistics turns persisted. For AP Statistics the first delta arrived at 2.034 s, first normalized phrase at 2.499 s, first Qwen PCM at 3.353 s, final text at 4.923 s and synthesis completed at 8.376 s. The momentum run with cold Kokoro produced PCM at 4.553 s after text finished at 3.762 s. The airplanes response began with a local source note, so its early audio cannot measure provider latency.
+- Setup, doctor and both in-memory voice checks passed on Windows x64, Python 3.12.10, RTX 4070 SUPER 12 GB. Whisper recovered keywords from synthetic audio. Tests include stale turns, pause, cancellation, backpressure, device errors, provider limits and switching. Voicebox 0.5.0 interface tested against loopback fixtures only.
+
+## Local speech measurements
+
+Single runs with generated audio in memory. Cold time includes loading. Warm time starts at a speakable fragment. Both warm engines produced PCM before the deliberately paced input ended. Real-time factor is elapsed synthesis time divided by generated audio duration, excluding model initialization for the unpaced run.
+
+| Measurement | Qwen CustomVoice Q8_0 | Kokoro v1.0 int8 |
+|---|---:|---:|
+| Cold first PCM | 45.605 s | 2.505 s |
+| Warm first PCM | 157 ms | 609 ms |
+| Unpaced real-time factor | 0.140 | 0.316 |
+| Paced real-time factor including waits | 0.254 | 0.357 |
+| Warm process CPU, 100% per core | 52.5% | 588.7% |
+| Warm process RSS | 1872 MiB | 365 MiB |
+| System GPU usage before → after | 1851 → 4205 MiB | 1761 → 1762 MiB |
+| Replacement ready after paused cancel | ~11 ms | ~1 ms |
+
+## Gaps and next checks
+
+No physical microphone or speaker access was authorized. No device latency, audible quality, acoustic cancellation or real speech recognition accuracy is established. Next, with separate permission, verify record/edit/confirm, pause, interrupt, endpoint behavior and shutdown on actual devices. Test simultaneous Ollama GPU contention, live Voicebox with an authorized local service and other platform wheels separately. Only English recognition is installed. No hands-free listening, full duplex, reference cloning or automatic model download. Qwen CustomVoice was chosen over Base for its built-in voices. CUDA setup is large even for CPU fallback. No stable release until device checks pass.
+
+---
+
+Historical handoff follows.
 
 # ClassMate CLI 0.3.0-preview.1 · Interactive Learning
 

@@ -12,3 +12,5 @@
 
 - Only the static studio kernel may run in the local Pyodide worker. Interpret numeric exercises through the bounded AST allowlist on explicit Run. Never evaluate input as Python, JS or host commands. Preserve the origin, nonce, CSP, asset list, worker termination and output limits. Test malformed requests and blocked operations.
 - Keep studio checks opt-in with npm run setup:studio and npm run test:studio on a Chrome host. Preserve the telemetry-free local examples, note-only saves, terminal approval for graph navigation and isolated test profiles. Validate real terminal widths separately from Ink snapshots.
+- Keep speech optional. Require explicit download and separate device consent. Use npm run test:voice and its -- --cpu variant in memory. Never open physical devices during unattended tests.
+- Keep private speech IPC versioned, bounded and scoped to session and turn. Pass no credentials or database paths. Run only the fixed companion. Never execute model text or relax the studio sandbox.

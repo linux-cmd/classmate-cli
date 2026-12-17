@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1-preview.1 · Live Tutor & Stabilization
+
+- Added contextual tutoring, local Qwen and Kokoro speech, reviewed Whisper dictation and a Voicebox export action.
+- Added bounded playback, interruption, model checks and in-memory speech tests. Device validation remains open.
+- Preserved math grouping, improved streaming Markdown and added terminal-width regressions. No schema change.
+
 ## 0.3.0-preview.1 · Interactive Learning
 
 - Render GFM, highlighted code, aligned or stacked tables and Unicode math in the terminal. Reopen original formulas in KaTeX and resume at the previous reading position.
