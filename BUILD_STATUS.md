@@ -1,8 +1,27 @@
-# 0.4 Connected Learning · development
+# ClassMate CLI 0.4.0-preview.1 · Connected Learning
 
-Starting commit 2eed69e. Build, check, 62 application, 11 audio and five Chrome studio checks passed. No live Canvas or device testing. Stage A · 69 application checks passed including schema 2 upgrade, credential isolation, mock Canvas pagination and refresh, DST, ICS and narrow School → Planner → Live Tutor. Personal testing is origin-gated. Public OAuth needs institution provisioning.
+**Preview.** Release code 9c9ff7e. Starting revision 2eed69e passed build, check, 62 application tests, 11 audio tests and five browser studio scenarios. The first connected checkpoint c8c4aae passed 69 tests including the keyboard-only School → Planner → Live Tutor workflow.
 
-Stage B · authenticated loopback snapshot service passed isolated round trips, divergent edit rejection and tamper tests. Official GitHub checker returned stable and preview channels. Initial Windows installer passed isolated installation, repair and removal with system Node and Git off PATH. Full suite currently 75 tests. No pristine VM or live OAuth institution. Final artifact and CI pending.
+## Release validation
+
+- Windows local clean developer install and link, Node 26.13.1 build, both TypeScript checks, Oxlint and **75 application tests passed**. The installed launcher returned /school and /plan. The [release-code CI matrix](https://github.com/linux-cmd/classmate-cli/actions/runs/49979969612) passed on Windows, Ubuntu and macOS. The opt-in Chrome studio suite passed locally for math, Python statistics, projectile motion, sampling and graph exploration.
+- [Windows packaging CI](https://github.com/linux-cmd/classmate-cli/actions/runs/49979982793) passed. Local and hosted tests used the isolated NSIS target, restricted PATH, temporary profiles, launcher invocation, same-version repair, note persistence and uninstall. Physical Windows host and hosted Windows runner both had development software installed. Neither is a pristine Windows image. Interactive registry, PATH registration and Start Menu behavior still require separate validation. The developer launcher was reinstalled locally.
+- Final unsigned Windows x64 installer SHA-256 `42765bf372624a6e342bd99155622762f9b7f4aa364aa0ac9cc126b26d59abb7`. Verified that exact local package through isolated install, repair and removal. The official GitHub checker discovered stable and preview releases. Digest rejection and channel filtering also have fixture coverage.
+- Schema 3 tested on a disposable database created with the baseline binary and a copied schema-2 fixture. Existing IDs, text, search and speech preference survived. Old logical exports remain supported. Planner backup round trip passed. Keep a pre-upgrade backup to downgrade. Existing ChatGPT authorization code and SDK pin are unchanged. No new live provider sign-in or model request was required.
+- Canvas tests used synthetic responses and denial, cancellation, rate-limit, pagination, wrong-origin, wrong-user, status, grade opt-in, deadline refresh and cache preservation checks. The demo includes AP Statistics, AP Physics and computer science. No live institution or token was used. The [screenshots](README.md#connected-learning-preview) are real Ink frames rendered via xterm.js with fictional data.
+- Planning checks include DST gaps, ambiguous times, all-day and recurring calendar events, UTC export, deadline changes, priorities, daily bounds, A/B days, lock conflicts, moving and skipping blocks. The planner estimates work. It cannot establish school submission status.
+- Real loopback snapshot service tested with independent SQLite profiles, encryption, wrong keys, stale and simultaneous writers, divergent edits, aborted requests, tampering, recovery and device settings. No live SSH deployment or automatic merge. School cache and linked tasks are excluded. Ordinary Library files and learning records may themselves contain private information.
+- All **11** audio regressions passed. Kokoro and Qwen generated audio before a paced stream finished, passed in-memory keyword transcription, pause, cancellation and turn replacement. Qwen took 43.574 s to report model readiness cold, then 157 ms from first phrase to PCM. A warm phrase took 156 ms. Kokoro cold first PCM was 2.760 s and warm phrase to PCM 703 ms. This points to model initialization as the slow stage. No microphone or physical speaker was used for 0.4. The preceding release's WASAPI result is historical.
+
+## Open work
+
+1. Validate an authorized institution's registered OAuth flow, renewal, actual scopes and Canvas variations. The UI accepts a grant provisioned in the OS keyring. It has no built-in OAuth broker. Public multi-user personal-token login is not supported. Refresh reads a bounded snapshot, with optional hourly checks. It does not mirror attachments, every schedule exception or instructor-only data.
+2. Validate real remote tunnel operation, longer-term recurrence handling and planner load on a large profile. Course prerequisites feed recommendations through the existing next-unit logic. Assignment diagnostics are ephemeral generated checks. School-context conversations deliberately stay separate from ordinary chat history.
+3. Verify interactive install, optional voice setup and a cross-version upgrade on a clean Windows image. No signing certificate, automatic update replacement or standalone macOS/Linux releases. The standalone browser companion excludes optional Pyodide and document parser setup. See [deployment](docs/installation.md), [school privacy](docs/canvas.md) and [snapshot recovery](docs/snapshots.md).
+
+---
+
+Historical handoff follows.
 
 # ClassMate CLI 0.3.1-preview.2 · Playback hotfix
 

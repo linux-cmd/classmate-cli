@@ -26,3 +26,9 @@ Installed locally on explicit request. No model weights, voices or CUDA librarie
 - [RealtimeSTT](https://github.com/KoljaB/RealtimeSTT) 1.2.0 and [stream2sentence](https://github.com/KoljaB/stream2sentence) 1.2.1 (Apache-2.0). [faster-whisper](https://github.com/SYSTRAN/faster-whisper) 1.2.1, [base.en conversion](https://huggingface.co/Systran/faster-whisper-base.en) and [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
 - python-sounddevice 0.5.3 (MIT) and psutil 7.2.2 (BSD). [Voicebox API](https://github.com/jamiepine/voicebox/blob/v0.5.0/docs/openapi.json) is an optional external interface. No Voicebox code is bundled.
 - [Python-SoXR](https://github.com/dofuuz/python-soxr) 1.0.0 and libsoxr (LGPL-2.1-or-later) provide optional streaming rate conversion via a separately installed wheel.
+
+## Connected Learning
+
+Calendar parsing and serialization use [ical.js 2.2.1](https://github.com/kewisch/ical.js/tree/v2.2.1) under MPL-2.0. The linked source and the unmodified package under node_modules/ical.js include the covered source. Time-zone conversion uses [Temporal polyfill 0.5.1](https://github.com/js-temporal/temporal-polyfill) under ISC. No Canvas server code is incorporated.
+
+The Windows package is for noncommercial purposes only. It contains the pinned, unmodified compiled local DevKit with its LICENSE and THIRD_PARTY_NOTICES.md under .sdk. The official Node.js v26.13.1 Windows x64 executable retains its own terms in NODE-LICENSE. See NOTICES.txt, YOGA-LICENSE, individual dependency notices under node_modules and [NSIS licensing](https://nsis.sourceforge.io/License). The installer uses zlib compression. No speech models, CUDA wheels, separate Python installation or personal data are bundled.

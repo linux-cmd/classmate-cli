@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0-preview.1 · Connected Learning
+
+- Added School with selected read-only Canvas resources, preview and offline sample data. Institutional OAuth provisioning and live LMS validation remain external.
+- Added a seven-day planner, calendar exchange, assignment-scoped tutoring and local scheduling controls. SQLite schema 3 preserves existing record IDs.
+- Added optional encrypted revision snapshots over a loopback service, GitHub release checks and an unsigned Windows x64 installer. Source and voice workflows remain available.
+
 ## 0.3.1-preview.2 · Speaker playback hotfix
 
 - Negotiate output formats, stream 24 kHz PCM through a per-turn resampler, duplicate mono for stereo and scale in floating point before clipping.

@@ -14,3 +14,5 @@
 - Keep studio checks opt-in with npm run setup:studio and npm run test:studio on a Chrome host. Preserve the telemetry-free local examples, note-only saves, terminal approval for graph navigation and isolated test profiles. Validate real terminal widths separately from Ink snapshots.
 - Keep speech optional. Require explicit download and separate device consent. Use npm run test:voice and its -- --cpu variant in memory. Never open physical devices during unattended tests.
 - Keep private speech IPC versioned, bounded and scoped to session and turn. Pass no credentials or database paths. Run only the fixed companion. Never execute model text or relax the studio sandbox.
+- Schema 3 separates school, planner and pairing data. Keep Canvas read-only with origin-bound keyring access, explicit context previews and fixture-only CI. Never sample a real school account without permission.
+- Run snapshot tests against a temporary loopback server. Never weaken revision checks, encryption or local-change guards. Test Windows packages with packaging/test-install.ps1 in an isolated target. Review every staged path and upstream license before publication.

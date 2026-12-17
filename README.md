@@ -1,4 +1,4 @@
-# ClassMate CLI 0.3.1-preview.2 · Live Tutor playback
+# ClassMate CLI 0.4.0-preview.1 · Connected Learning
 
 **Learn anything. Master everything.**
 
@@ -9,6 +9,40 @@ A terminal study space for short explanations, longer courses and exam practice.
 ![ClassMate workspace with AP Statistics practice data](docs/overview.png)
 
 [Terminal text capture](docs/overview.txt) · [Release status](BUILD_STATUS.md) · [Architecture](docs/architecture.md) · [License boundaries](THIRD_PARTY_NOTICES.md)
+
+## Connected Learning preview
+
+**[Download the unsigned Windows x64 installer](https://github.com/linux-cmd/classmate-cli/releases/tag/v0.4.0-preview.1)** · [Installation and updates](docs/installation.md) · [Canvas and privacy](docs/canvas.md) · [Encrypted snapshots](docs/snapshots.md)
+
+The Windows package includes Node and the pinned ChatGPT DevKit for **noncommercial purposes only**. Read the [license boundaries](THIRD_PARTY_NOTICES.md) before installing. Keep Windows security checks enabled.
+
+**Upgrade carefully.** Back up your learning data before first launch. Schema 3 adds local School, Planner and pairing state without renumbering existing records. Older releases cannot open the upgraded database. Downgrade using a separate profile and a pre-upgrade backup. The OS keyring and existing audio preferences stay in place.
+
+### From a deadline to a study session
+
+1. Open **School → Preview fictional coursework → Confirm import** to try AP Statistics, AP Physics and computer science offline. A real connection needs institution authorization. You can also import a local calendar or use Library for a syllabus.
+2. Select **Momentum review → Add to study plan**. Enter the estimated total minutes, priority and task type. School deadlines stay linked to the cached assignment.
+3. In **Planner → Availability and commitments**, set hours, daily limits, breaks, the time zone and any fixed events. Pick a study block to lock, move, resize, postpone, skip or mark it complete. Completion records study time only.
+4. Select **Tutor and Live Tutor**. Review and edit the excerpt before choosing an explanation, original practice, diagnostic questions or a voice conversation. School tutoring uses the selected AI provider. It cannot submit work or change a school grade.
+
+![School dashboard rendered with fictional coursework](docs/school.png)
+
+![Seven-day Planner with example study blocks](docs/planner.png)
+
+### How the plan works
+
+The seven-day schedule recalculates locally from the current time. Defaults are 90 minutes on weekdays, 120 on weekends, 25-minute sessions and five-minute breaks. Edit these estimates to match your routine. A/B alternation follows calendar-day parity from an A date on weekdays. Dated exceptions take precedence. Use IANA zone names such as `America/Chicago`. Ambiguous or nonexistent local boundary times are rejected or left unavailable.
+
+Assignments enter the plan when you choose **Add to study plan**. Goals, due review cards, recent weak concepts and the next eligible lesson from each course supply other suggestions. Earlier deadlines come first, then priority and exam status. The scheduler respects commitments, locks, breaks, daily capacity and opening times. Check **Backlog** for unscheduled minutes and review lock conflicts after a deadline change. Past deadlines require an explicit new study task or a revised deadline. Time estimates and generated diagnostic keys are provisional.
+
+Import local `.ics` events as busy time. **All tasks and history** can turn an event into a preparation task. The importer supports common VEVENT recurrences over a 120-day forward horizon and all-day events. It rejects unsupported exceptions and ambiguous dates. Calendar import is a snapshot. Review stale events after reimport. Export writes scheduled sessions in UTC to a new file. No calendar subscriptions or external writes.
+
+```sh
+classmate /school
+classmate /school-refresh
+classmate /calendar "semester.ics"
+classmate /plan
+```
 
 ## Install from source
 
@@ -28,7 +62,7 @@ Launch **`classmate`** in an interactive terminal. Try `classmate.cmd` if PowerS
 
 ![Live Tutor showing an AP Statistics review in the terminal](docs/live-tutor.png)
 
-Upgrading from 0.3.0 or preview.1? Run `git pull --ff-only` in a clean checkout and repeat `npm run install:local`. No schema migration or new sign-in is required. Voice is optional.
+Voice is optional. Settings → Voice idle timeout keeps a resident model warm for 1–30 minutes between turns. Closing Live Tutor releases the companion.
 
 Open **AI Tutor → Live Tutor**, select it from a lesson or find it with **Ctrl+K**. Type a question and press Enter. Use Tab to reach controls, Enter to change a selection, PgUp/PgDn to read and Esc to interrupt or go back. Choose a mode such as Socratic tutoring or oral examination. In Practice, dictate a written answer and confirm it for grading when the paper is submitted. Conversation alone earns no mastery credit.
 
@@ -64,14 +98,6 @@ Diagnostics check model hashes and report GPU availability. Both tests use gener
 ### Optional Voicebox export
 
 Set `CLASSMATE_VOICEBOX` to your explicitly trusted `http://127.0.0.1:PORT` and run `/voicebox` to list profiles. With a model already available, `/voicebox-save VOICE_NUMBER RECORD_ID` sends up to 1,600 normalized characters from a chat, note or lesson to that local service. **Voicebox retains the generated item in its history.** Play it there. This adapter supports complete utterances only. Leave access controls enabled. Only fixture tests have been run for this adapter.
-
-## Upgrade from 0.2.0
-
-Back up first. In a clean checkout, run `git pull --ff-only` and `npm run install:local`. Schema 2 and the credential directory are unchanged. Use the same version to restore new derivative assessments.
-
-## Upgrade from 0.1.0
-
-Export a backup outside the checkout before opening a valuable study database. If you have a clean checkout on main, use `git pull --ff-only` and `npm run install:local`. On first launch schema 2 adds indexes transactionally. The previous binary cannot open the upgraded file. The official connection and credential directory are unchanged.
 
 ## Connect
 
