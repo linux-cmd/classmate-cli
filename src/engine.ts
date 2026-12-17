@@ -1,3 +1,4 @@
+import { Voicebox } from "./voicebox.js";
 import { mean, median, sampleStandardDeviation } from "simple-statistics";
 import { binomial } from "./math.js";
 import { studio, stopLabs, installed } from "./studio.js";
@@ -18,6 +19,23 @@ import { Store, type Row } from "./store.js";
 export const summary = (rows: Row[]) =>
   rows.map((r) => "#" + r.id + "  " + r.title.slice(0, 85)).join("\n") ||
   "Nothing here yet.";
+
+export const modes = {
+  Conversation: "Answer naturally and invite a follow-up.",
+  Guided:
+    "Continue the active lesson in one short step and check understanding.",
+  Socratic:
+    "Ask one probing question at a time. Wait for the student before explaining.",
+  Lecture: "Give a short lecture segment and end with a question.",
+  Oral: "Run an informal oral exam, one question at a time. Give corrective feedback and next steps. Do not claim a recorded score.",
+  Language:
+    "Practice dialogue in the learner's requested language and gently correct mistakes.",
+  Homework:
+    "Guide the learner with a hint. Ask for their reasoning before solving.",
+  Recall:
+    "Ask a retrieval question on the current topic. Check the reply and recommend what to review.",
+};
+export type Mode = keyof typeof modes;
 export class Engine {
   selection?: { course: number; unit: number };
   constructor(
@@ -42,6 +60,7 @@ export class Engine {
     line: string,
     signal = new AbortController().signal,
     delta: Delta = () => {},
+    mode?: Mode,
   ): Promise<string> {
     const db = this.db;
     const [cmd, ...words] = line.trim().split(/\s+/),
@@ -269,6 +288,28 @@ export class Engine {
         return summary(db.list("document"));
       case "/import":
         return (await import("./materials.js")).ingest(db, arg, signal);
+      case "/voicebox": {
+        const { delivery, status, voices } = await new Voicebox().discover(
+          signal,
+        );
+        return (
+          delivery +
+          " · " +
+          (status.model_size ?? "Voicebox") +
+          " · " +
+          (status.model_loaded ? "loaded" : "not loaded") +
+          "\n" +
+          voices
+            .map((v, i) => i + 1 + " " + v.name + " (" + v.language + ")")
+            .join("\n")
+        );
+      }
+      case "/voicebox-save": {
+        const record = db.get(Number(words[1]));
+        if (!["lesson", "chat", "note"].includes(record.kind))
+          throw Error("Select a lesson, chat or note");
+        return new Voicebox().lecture(id, record.body, signal);
+      }
       case "/voices":
         return (await import("./materials.js")).voices(signal);
       case "/voice":
@@ -489,35 +530,77 @@ export class Engine {
                 .join("\n")
                 .slice(-6000)
             : "";
-        const answer = await teach(
-          db,
-          this.ai,
-          "Learner preferences: " +
-            db.pref("profile").slice(0, 1000) +
-            "\n" +
-            (cmd === "/ask"
-              ? (db
-                  .list("lesson")
-                  .find(
-                    (a) =>
-                      meta(a).course === Number(db.pref("active")) &&
-                      meta(a).i === Number(db.pref("unit")) - 1 &&
-                      (meta(a).step ?? 0) === Number(db.pref("step", "0")),
-                  )
-                  ?.body.slice(0, 4000) ?? "") + "\n"
-              : "") +
-            history +
-            "\nTeach accurately. Check your assumptions. Give a concrete example and a short self-check.\n" +
+        let partial = "";
+        const live = mode && cmd === "/ask" ? mode : undefined;
+        let context = "";
+        if (live) {
+          const active = db
+            .list("course")
+            .find((r) => r.id === Number(db.pref("active")));
+          const weak = db
+            .list("attempt")
+            .filter((a) => meta(a).score < 0.8)
+            .slice(0, 3)
+            .map((a) => a.title);
+          context =
+            "Live tutor. " +
+            modes[live] +
+            " Prefer one or two short spoken paragraphs. Start with a complete sentence. State equations in words as well as notation. No hidden actions. Current course: " +
+            (active?.title ?? "open study") +
+            " Recent areas to revisit: " +
+            weak.join(", ").slice(0, 500) +
+            "\n";
+        }
+        let answer: string;
+        try {
+          answer = await teach(
+            db,
+            this.ai,
+            context +
+              "Learner preferences: " +
+              db.pref("profile").slice(0, 1000) +
+              "\n" +
+              (cmd === "/ask"
+                ? (db
+                    .list("lesson")
+                    .find(
+                      (a) =>
+                        meta(a).course === Number(db.pref("active")) &&
+                        meta(a).i === Number(db.pref("unit")) - 1 &&
+                        (meta(a).step ?? 0) === Number(db.pref("step", "0")),
+                    )
+                    ?.body.slice(0, 4000) ?? "") + "\n"
+                : "") +
+              history +
+              "\nTeach accurately. Check your assumptions. Give a concrete example and a short self-check.\n" +
+              question,
             question,
-          question,
-          signal,
-          delta,
-        );
-        signal.throwIfAborted();
+            signal,
+            (x) => {
+              if (signal.aborted) return;
+              if (live) partial += x;
+              delta(x);
+            },
+          );
+          signal.throwIfAborted();
+        } catch (err) {
+          if (live)
+            db.add(
+              "chat",
+              question,
+              "[Interrupted · incomplete]\n" + partial.slice(0, 20000),
+              { thread, provider: this.name, mode: live, interrupted: true },
+            );
+          throw err;
+        }
         db.set(
           "last",
           String(
-            db.add("chat", question, answer, { thread, provider: this.name }),
+            db.add("chat", question, answer, {
+              thread,
+              provider: this.name,
+              mode: live,
+            }),
           ),
         );
         return answer;

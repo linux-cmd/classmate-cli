@@ -1,3 +1,4 @@
+import { speakable } from "./speech.js";
 import { fileURLToPath } from "node:url";
 import { existsSync, statSync, readFileSync } from "node:fs";
 import { resolve, basename, extname } from "node:path";
@@ -102,6 +103,7 @@ export function speech(
   rate = 0,
   voice = "",
 ) {
+  text = speakable(text);
   if (process.platform === "win32")
     return tool(
       "powershell.exe",

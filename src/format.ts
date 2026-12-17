@@ -10,8 +10,8 @@ import width from "string-width";
 import wrap from "wrap-ansi";
 import { stripVTControlCharacters } from "node:util";
 
-const md = unified().use(parse).use(gfm, { singleTilde: false });
-const safe = (s: string) =>
+export const md = unified().use(parse).use(gfm, { singleTilde: false });
+export const safe = (s: string) =>
   stripVTControlCharacters(s)
     .replace(/\r\n?/g, "\n")
     .replaceAll("\t", "    ")
@@ -34,23 +34,46 @@ function notation(n: Tree, depth = 0): string {
   const v = n.childNodes.map((c) => notation(c, depth + 1)),
     [a, b, c] = v;
   const group = (s: string) => (/^[\p{L}\d.]+$/u.test(s) ? s : "(" + s + ")");
+  const base =
+    ["mrow", "mfrac", "msup", "msub", "msubsup"].includes(
+      n.childNodes[0]?.nodeName,
+    ) && !a?.startsWith("lim")
+      ? "(" + a + ")"
+      : a;
   switch (n.nodeName) {
+    case "mrow":
+      if (a === "{" && n.childNodes[1]?.nodeName === "mtable" && !c)
+        return "cases { " + b + " }";
+      return v
+        .map((item, i) =>
+          n.childNodes[i].nodeName === "mfrac" && v.length > 1
+            ? "(" + item + ")"
+            : item,
+        )
+        .join("");
+    case "menclose":
+    case "mphantom":
+      throw Error("Use typeset notation");
     case "msup":
-      return a + exponent(b);
+      return base + exponent(b);
     case "msub":
     case "munder":
-      return a + exponent(b, true);
+      return base.replace(/\u2061/g, "") + exponent(b, true);
     case "msubsup":
     case "munderover":
-      return a + exponent(b, true) + exponent(c);
+      return base + exponent(b, true) + exponent(c);
     case "mfrac":
       return group(a) + "/" + group(b);
     case "msqrt":
       return "√(" + v.join("") + ")";
     case "mroot":
-      return exponent(b) + "√(" + a + ")";
+      return "root(" + b + ", " + a + ")";
     case "mover":
-      return a + b;
+      return b === "⃗"
+        ? "vec(" + a + ")"
+        : b === "ˉ" || b === "¯"
+          ? "bar(" + a + ")"
+          : group(a) + b;
     case "mtr":
       return v.join(", ");
     case "mtable":
@@ -77,6 +100,7 @@ export function unicodeMath(tex: string) {
       strict: "ignore",
     });
     const result = safe(notation(parseFragment(html)))
+      .replace(/\u2061/g, "")
       .replace(/\s+/g, " ")
       .trim();
     if (cache.size >= 256) cache.clear();
@@ -86,7 +110,7 @@ export function unicodeMath(tex: string) {
     return "⟨equation · open in KaTeX⟩";
   }
 }
-function mask(source: string, formulas: string[]) {
+export function mask(source: string, formulas: string[]) {
   return source.replace(
     /^\x60\x60\x60[^\n]*\n[\s\S]*?(?:^\x60\x60\x60[^\n]*|$(?![\s\S]))|\x60[^\x60\n]*\x60|\\\[([\s\S]*?)\\\]|\\\((.*?)\\\)|\$\$([\s\S]+?)\$\$|(?<!\\)\$([^\n$]+?)\$/gm,
     (all, ...v) => {
@@ -104,7 +128,9 @@ const split = (s: string, w: number) =>
 export function formatContent(raw: string, columns: number) {
   const w = Math.max(12, columns),
     formulas: string[] = [];
-  const source = safe(raw).replace(/\[\[(?:activity|lab):.{1,1100}?\]\]/g, "");
+  const source = safe(raw)
+    .replace(/[\ue000\ue001]/g, "")
+    .replace(/\[\[(?:activity|lab):.{1,1100}?\]\]/g, "");
   const inline = (n: Nodes): string => {
     const content =
       "children" in n
@@ -257,16 +283,17 @@ export function formatContent(raw: string, columns: number) {
   }
 }
 export function stablePrefix(s: string) {
+  s = s.replace(/\[\[(?:activity|lab):[^\n]*$/, "");
   const end = s.lastIndexOf("\n");
   const tail = s.slice(end + 1);
   // Stream complete words only in plain prose. Hold markup until its line closes.
   const lastSpace = tail.lastIndexOf(" ");
-  const partial =
-    lastSpace > 0 &&
-    !/[\\$*_[\]~\x60|<>#]/.test(tail) &&
-    !/^\s*(?:[-+]|\d+\.)\s/.test(tail);
+  const markup = tail.search(/[\\$*_[\]~\x60|<>#]/);
+  const cutoff =
+    markup < 0 ? lastSpace : Math.min(lastSpace, tail.lastIndexOf(" ", markup));
+  const partial = cutoff > 0 && !/^\s*(?:[-+]|\d+\.)\s/.test(tail);
   let visible = partial
-    ? s.slice(0, end + 1 + lastSpace)
+    ? s.slice(0, end + 1 + cutoff)
     : s.slice(0, Math.max(end, 0));
   for (const [open, close] of [
     ["$$", "$$"],

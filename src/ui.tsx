@@ -1,3 +1,4 @@
+import { LiveTutor } from "./live.js";
 import { capture } from "./voice.js";
 import {
   suggested,
@@ -170,6 +171,8 @@ export function App({ engine: e }: { engine: Engine }) {
   const { columns, rows } = useWindowSize(),
     { exit } = useApp(),
     d = e.db;
+  const [live, showLive] = useState(false);
+  const [dictate, answerMode] = useState(false);
   const [index, page] = useState(0),
     [input, type] = useState(""),
     [view, set] = useState<View | null>(null),
@@ -452,6 +455,16 @@ export function App({ engine: e }: { engine: Engine }) {
         : []),
       tutor,
       button("Read latest response", "/speak"),
+      ...(process.env.CLASSMATE_VOICEBOX
+        ? [
+            button("Voicebox profiles", "/voicebox"),
+            ask(
+              "Generate in Voicebox history",
+              "/voicebox-save",
+              "Voice number and note, chat or lesson ID · saves audio in Voicebox",
+            ),
+          ]
+        : []),
       ...(process.platform === "win32"
         ? [
             button("Choose voice", "/voices"),
@@ -476,6 +489,7 @@ export function App({ engine: e }: { engine: Engine }) {
           ]
         : []),
       action("Mathematics Studio", mathMenu),
+      action("Live Tutor", () => showLive(true)),
       action("Programming Studio", programMenu),
       action("Simulation Studio", simMenu),
     ];
@@ -676,6 +690,14 @@ export function App({ engine: e }: { engine: Engine }) {
                 type(q.response);
               }),
             ]),
+        ...(!q.choices.length
+          ? [
+              action("Dictate or type answer", () => {
+                answerMode(true);
+                showLive(true);
+              }),
+            ]
+          : []),
         ...(m.cursor + 1 < m.items.length
           ? [button("Next question", "/jump " + (m.cursor + 2))]
           : []),
@@ -778,6 +800,7 @@ export function App({ engine: e }: { engine: Engine }) {
             (d.list("chat")[0]?.title ?? ""),
           actions: [
             tutor,
+            action("Live Tutor", () => showLive(true)),
             button("Start fresh", "/new"),
             button("Speak a question", "/listen"),
             ...records("chat"),
@@ -809,6 +832,7 @@ export function App({ engine: e }: { engine: Engine }) {
                 button("Global", "/explore global"),
               ]),
             ),
+            action("Live Tutor", () => showLive(true)),
             action("Voice Tutor", () =>
               display(
                 "Voice Tutor",
@@ -1164,6 +1188,11 @@ export function App({ engine: e }: { engine: Engine }) {
     ? [
         ...pages.map((p, i) => action("Go to   " + p, () => navigate(i))),
         ...paths(),
+        action("Live Tutor", () => {
+          toggle(false);
+          type("");
+          showLive(true);
+        }),
         ...connect(),
         ...courses(),
         ...commands.map((c) =>
@@ -1290,124 +1319,156 @@ export function App({ engine: e }: { engine: Engine }) {
       send("l");
     };
   }, []);
-  useInput((s, k) => {
-    try {
-      if (k.ctrl && s === "c") {
-        controller.current?.abort();
-        stopLabs();
-        exit();
-        return;
-      }
-      if (busy) {
-        if (k.return) endCapture.current?.();
-        if (k.escape) controller.current?.abort();
-        return;
-      }
-      if (k.escape) {
-        if (modal || palette || input) reset();
-        else navigate(index);
-        return;
-      }
-      if (k.ctrl && s === "u") {
-        type("");
-        return;
-      }
-      if (!modal && k.ctrl && s === "k") {
-        reset();
-        toggle(!palette);
-        return;
-      }
-      if (!modal && k.ctrl && (s === "l" || s === "h")) {
-        resize(Math.min(32, Math.max(18, size + (s === "l" ? 2 : -2))));
-        return;
-      }
-      const mouse = s.match(/\[<(\d+);(\d+);(\d+)(M|m)/);
-      if (mouse) {
-        const [, b, x, y, phase] = mouse;
-        if (+b >= 64)
-          scroll(Math.max(0, Math.min(max, start + (b === "64" ? -3 : 3))));
-        if (phase === "M" && b === "0" && !modal) {
-          if (+x <= side && +y >= 4 && +y < 14) navigate(+y - 4);
-          else if (+x > side && +y >= 4 + rh && +y < 4 + rh + mh)
-            options[+y - 4 - rh + Math.max(0, selected - mh + 1)]?.go();
+  useInput(
+    (s, k) => {
+      try {
+        if (k.ctrl && s === "c") {
+          controller.current?.abort();
+          stopLabs();
+          exit();
+          return;
         }
-        return;
-      }
-      if (k.tab && !modal) {
-        navigate(index + (k.shift ? -1 : 1));
-        return;
-      }
-      if (k.pageUp || k.pageDown) {
-        scroll(Math.max(0, Math.min(max, start + (k.pageUp ? -rh : rh))));
-        return;
-      }
-      if (k.upArrow || k.downArrow) {
-        if (options.length)
-          point(
-            (selected + (k.upArrow ? -1 : 1) + options.length) % options.length,
-          );
-        return;
-      }
-      if (k.return) {
-        const v = input.trim();
-        if (modal) {
-          if (!v) {
-            warn("Enter a value to continue");
+        if (busy) {
+          if (k.return) endCapture.current?.();
+          if (k.escape) controller.current?.abort();
+          return;
+        }
+        if (k.escape) {
+          if (modal || palette || input) reset();
+          else navigate(index);
+          return;
+        }
+        if (k.ctrl && s === "u") {
+          type("");
+          return;
+        }
+        if (!modal && k.ctrl && s === "k") {
+          reset();
+          toggle(!palette);
+          return;
+        }
+        if (!modal && k.ctrl && (s === "l" || s === "h")) {
+          resize(Math.min(32, Math.max(18, size + (s === "l" ? 2 : -2))));
+          return;
+        }
+        const mouse = s.match(/\[<(\d+);(\d+);(\d+)(M|m)/);
+        if (mouse) {
+          const [, b, x, y, phase] = mouse;
+          if (+b >= 64)
+            scroll(Math.max(0, Math.min(max, start + (b === "64" ? -3 : 3))));
+          if (phase === "M" && b === "0" && !modal) {
+            if (+x <= side && +y >= 4 && +y < 14) navigate(+y - 4);
+            else if (+x > side && +y >= 4 + rh && +y < 4 + rh + mh)
+              options[+y - 4 - rh + Math.max(0, selected - mh + 1)]?.go();
+          }
+          return;
+        }
+        if (k.tab && !modal) {
+          navigate(index + (k.shift ? -1 : 1));
+          return;
+        }
+        if (k.pageUp || k.pageDown) {
+          scroll(Math.max(0, Math.min(max, start + (k.pageUp ? -rh : rh))));
+          return;
+        }
+        if (k.upArrow || k.downArrow) {
+          if (options.length)
+            point(
+              (selected + (k.upArrow ? -1 : 1) + options.length) %
+                options.length,
+            );
+          return;
+        }
+        if (k.return) {
+          const v = input.trim();
+          if (modal) {
+            if (!v) {
+              warn("Enter a value to continue");
+              return;
+            }
+            const values = [...modal.values, v];
+            type("");
+            warn("");
+            if (values.length === modal.fields.length) {
+              form(null);
+              modal.done(values);
+            } else form({ ...modal, values });
             return;
           }
-          const values = [...modal.values, v];
-          type("");
-          warn("");
-          if (values.length === modal.fields.length) {
-            form(null);
-            modal.done(values);
-          } else form({ ...modal, values });
+          if (
+            !palette &&
+            v &&
+            !v.startsWith("/") &&
+            view?.deadline !== undefined
+          ) {
+            void run("/respond " + v);
+            return;
+          }
+          if (view?.title === "Voice Tutor" && v && !palette) {
+            void run("/ask " + v);
+            return;
+          }
+          if (!v || palette) {
+            options[selected]?.go();
+            return;
+          }
+          void run(
+            v.startsWith("/")
+              ? v
+              : index === 2 || view?.title.startsWith("Lesson")
+                ? "/ask " + v
+                : index === 6
+                  ? "/search " + v
+                  : v,
+          );
           return;
         }
-        if (
-          !palette &&
-          v &&
-          !v.startsWith("/") &&
-          view?.deadline !== undefined
-        ) {
-          void run("/respond " + v);
-          return;
-        }
-        if (view?.title === "Voice Tutor" && v && !palette) {
-          void run("/ask " + v);
-          return;
-        }
-        if (!v || palette) {
-          options[selected]?.go();
-          return;
-        }
-        void run(
-          v.startsWith("/")
-            ? v
-            : index === 2 || view?.title.startsWith("Lesson")
-              ? "/ask " + v
-              : index === 6
-                ? "/search " + v
-                : v,
-        );
-        return;
-      }
-      if (palette) point(0);
-      if (k.leftArrow) move(Math.min(typed.length, back + 1));
-      else if (k.rightArrow) move(Math.max(0, back - 1));
-      else if (k.backspace || k.delete) {
-        if (caret > 0) {
-          typed.splice(caret - 1, 1);
+        if (palette) point(0);
+        if (k.leftArrow) move(Math.min(typed.length, back + 1));
+        else if (k.rightArrow) move(Math.max(0, back - 1));
+        else if (k.backspace || k.delete) {
+          if (caret > 0) {
+            typed.splice(caret - 1, 1);
+            type(typed.join(""));
+          }
+        } else if (!k.ctrl && !k.meta) {
+          typed.splice(caret, 0, clean(s).replaceAll("\n", " "));
           type(typed.join(""));
         }
-      } else if (!k.ctrl && !k.meta) {
-        typed.splice(caret, 0, clean(s).replaceAll("\n", " "));
-        type(typed.join(""));
+      } catch (err) {
+        warn(failure(err));
       }
-    } catch (err) {
-      warn(failure(err));
-    }
-  });
+    },
+    { isActive: !live },
+  );
+  if (live)
+    return (
+      <LiveTutor
+        engine={e}
+        bg={bg}
+        fg={fg}
+        muted={muted}
+        onAnswer={
+          dictate
+            ? (value) => {
+                answerMode(false);
+                showLive(false);
+                void run("/respond " + value);
+              }
+            : undefined
+        }
+        back={() => {
+          showLive(false);
+          answerMode(false);
+        }}
+        palette={() => {
+          showLive(false);
+          answerMode(false);
+          reset();
+          toggle(true);
+        }}
+      />
+    );
   if (columns < 38 || rows < 15)
     return <Text>ClassMate · resize to 38 × 15</Text>;
   let visibleStart = caret;

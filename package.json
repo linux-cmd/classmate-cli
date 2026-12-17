@@ -8,6 +8,9 @@
     "test": "node --test tests/*.mjs",
     "check": "tsc --noEmit && tsc -p studio && oxlint src studio",
     "install:local": "npm ci && npm run build && npm link --offline",
+    "setup:voice": "node voice/manage.mjs setup",
+    "doctor:voice": "node voice/manage.mjs doctor",
+    "test:voice": "node voice/verify.mjs",
     "test:studio": "node studio/verify.mjs",
     "setup:studio": "node setup-studio.mjs"
   },

@@ -1,4 +1,4 @@
-﻿node_modules/
+node_modules/
 .sdk/
 dist/
 .env*
@@ -10,3 +10,8 @@ dist/
 coverage/
 .converters/
 .runtime/
+
+.voice/
+__pycache__/
+*.wav
+*.pcm

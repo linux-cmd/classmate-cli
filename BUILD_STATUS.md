@@ -1,3 +1,7 @@
+# 0.3.1 · Live Tutor validation
+
+Baseline aee4cb6 passed build, check and all 45 tests. Python 3.12 isolated speech environment. Audio verification restricted to memory, no microphone or speaker use. Verified Qwen CustomVoice Q8 and Kokoro int8 audio before end of a paced stream, Whisper keyword loopback and pause/cancel. Live momentum turn completed via ChatGPT and Kokoro. Device tests excluded. Final checks pending.
+
 # ClassMate CLI 0.3.0-preview.1 · Interactive Learning
 
 **Preview.** Start from main with Node 26. Run `npm run install:local`, then `classmate`. Optional local Python and SymPy assets require `npm run setup:studio` and reopening the studio. Use a disposable CLASSMATE_HOME for all validation.
