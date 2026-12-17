@@ -2,7 +2,7 @@ import { suggested, command } from "./activities.js";
 import { sheet, promptFor } from "./assessment.js";
 import { Box, Text, useInput, useApp, useWindowSize } from "ink";
 import { useMemo, useEffect, useRef, useState } from "react";
-import { Engine, modes, type Mode } from "./engine.js";
+import { Engine, modes, type Mode, type Focus } from "./engine.js";
 import {
   VoiceRuntime,
   available,
@@ -21,6 +21,7 @@ import wrap from "wrap-ansi";
 import { meta } from "./learn.js";
 
 type Props = {
+  study?: Focus;
   companion?: VoiceRuntime;
   onAnswer?: (text: string) => void;
   engine: Engine;
@@ -57,6 +58,7 @@ const displayDevice = (d: Endpoint) =>
 type Job = ReturnType<VoiceRuntime["begin"]>;
 type Action = { label: string; go: () => void };
 export function LiveTutor({
+  study,
   companion,
   engine: e,
   onAnswer,
@@ -83,7 +85,7 @@ export function LiveTutor({
       ) ?? 80,
   );
   const [previous] = useState(() =>
-    onAnswer
+    onAnswer || study
       ? undefined
       : db
           .list("chat")
@@ -132,7 +134,9 @@ export function LiveTutor({
     ? meta(course).units?.[Number(db.pref("unit")) - 1]?.concept
     : "";
   const topic =
-    [course?.title, unit].filter(Boolean).join("  /  ") || "Open study";
+    study?.title ||
+    [course?.title, unit].filter(Boolean).join("  /  ") ||
+    "Open study";
   useEffect(
     () => () => {
       pending.current?.abort();
@@ -332,6 +336,7 @@ export function LiveTutor({
           speak(x);
         },
         mode,
+        study,
       );
       if (!isCurrent()) return;
       setText(answer);

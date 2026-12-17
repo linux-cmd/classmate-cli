@@ -90,15 +90,43 @@ create trigger added after insert on records begin insert into search(rowid,titl
 create trigger removed after delete on records begin delete from search where rowid=old.id;end;
 create trigger changed after update on records begin update search set title=new.title,body=new.body where rowid=new.id;end;
 pragma user_version=1;commit;`);
-    else if (v !== 1 && v !== 2) throw Error("Unsupported database version");
-    if (v !== 2)
+    else if (v !== 1 && v !== 2 && v !== 3)
+      throw Error("Unsupported database version");
+    if (Number(v) < 2)
       this.transaction(() => {
-        if (this.db.prepare("pragma user_version").get()!.user_version === 2)
+        if (
+          (this.db.prepare("pragma user_version").get()!
+            .user_version as number) >= 2
+        )
           return;
         this.db.exec(
           "create index timeline on records(kind,at); create index courseLinks on records(json_extract(meta,'$.course')) where kind in ('lesson','assessment'); pragma user_version=2",
         );
       });
+    if (Number(v) < 3)
+      this.transaction(() => {
+        if (this.db.prepare("pragma user_version").get()!.user_version === 3)
+          return;
+        this.db.exec(
+          "create table connected(space text primary key check(space in ('school','planner','pair')), data text not null check(json_valid(data))) strict; pragma user_version=3",
+        );
+      });
+  }
+  read<T>(space: string, schema: z.ZodType<T>): T | undefined {
+    const r = this.db
+      .prepare("select data from connected where space=?")
+      .get(space);
+    return r ? schema.parse(JSON.parse(String(r.data))) : undefined;
+  }
+  put<T>(space: string, schema: z.ZodType<T>, value: T) {
+    this.db
+      .prepare(
+        "insert into connected values(?,?) on conflict(space) do update set data=excluded.data",
+      )
+      .run(space, JSON.stringify(schema.parse(value)));
+  }
+  clear(space: string) {
+    this.db.prepare("delete from connected where space=?").run(space);
   }
   transaction<T>(fn: () => T) {
     this.db.exec("begin immediate");
@@ -180,6 +208,12 @@ pragma user_version=1;commit;`);
       })
       .parse(JSON.parse(unseal(readFileSync(path, "utf8"), password)));
     this.transaction(() => {
+      const prefs = this.list("setting").filter(
+        (r) =>
+          r.title.startsWith("speech") ||
+          r.title === "voice" ||
+          r.title === "theme",
+      );
       this.db.exec("delete from records");
       for (const r of data.rows)
         this.db
@@ -202,6 +236,7 @@ pragma user_version=1;commit;`);
         if (r.kind === "attempt" && m.session)
           this.get(m.session, "assessment");
       }
+      for (const r of prefs) this.set(r.title, r.body);
       if (this.pref("paper"))
         this.get(Number(this.pref("paper")), "assessment");
       if (this.pref("active")) this.get(Number(this.pref("active")), "course");

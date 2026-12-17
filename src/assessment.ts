@@ -157,7 +157,7 @@ export function checkSession(r: Row, db: Store) {
     throw Error("Invalid assessment references");
   return m;
 }
-async function generate<T extends z.ZodType>(
+export async function generate<T extends z.ZodType>(
   ai: Provider,
   schema: T,
   prompt: string,

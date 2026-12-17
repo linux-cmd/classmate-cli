@@ -1,4 +1,4 @@
-﻿import test from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import {
   mkdtempSync,
@@ -17,14 +17,14 @@ test("v1 copy migrates once, failed index creation rolls back version and data",
     fresh = new Store(path);
   fresh.add("note", "old", "sample");
   fresh.db.exec(
-    "drop index timeline;drop index courseLinks;pragma user_version=1",
+    "drop table connected;drop index timeline;drop index courseLinks;pragma user_version=1",
   );
   fresh.db.close();
   const next = path + ".copy";
   copyFileSync(path, next);
   const d = new Store(next);
   assert.equal(d.find("sample")[0].title, "old");
-  assert.equal(d.db.prepare("pragma user_version").get().user_version, 2);
+  assert.equal(d.db.prepare("pragma user_version").get().user_version, 3);
   d.db.close();
   new Store(next).db.close();
   const legacy = new DatabaseSync(path);

@@ -1,3 +1,5 @@
+import { connected, overview as summaryToday } from "./connected.js";
+import type { Focus } from "./engine.js";
 import { LiveTutor } from "./live.js";
 import { capture } from "./voice.js";
 import {
@@ -37,6 +39,8 @@ const pages = [
   "Library",
   "Knowledge",
   "Analytics",
+  "School",
+  "Planner",
   "Settings",
 ];
 const commands = [
@@ -171,6 +175,7 @@ export function App({ engine: e }: { engine: Engine }) {
   const { columns, rows } = useWindowSize(),
     { exit } = useApp(),
     d = e.db;
+  const [focusStudy, scope] = useState<Focus>();
   const [live, showLive] = useState(false);
   const [dictate, answerMode] = useState(false);
   const [index, page] = useState(0),
@@ -341,6 +346,7 @@ export function App({ engine: e }: { engine: Engine }) {
           ? [button("Continue recommended lesson", "/lesson")]
           : []),
         action("Diagnostic assessment", () => begin("diagnostic")),
+        action("Live Tutor", () => showLive(true)),
         ask(
           "Adjust pace or deadline",
           "/adjust",
@@ -658,6 +664,7 @@ export function App({ engine: e }: { engine: Engine }) {
         ),
       ];
       return display("Results · unofficial", result, [
+        action("Live Tutor", () => showLive(true)),
         ...weak.flatMap((n) => [
           button("Repair unit " + n, "/lesson " + n + " repair"),
           button("Reassess unit " + n, "/test practice 2 0 " + n),
@@ -747,6 +754,33 @@ export function App({ engine: e }: { engine: Engine }) {
       button("Resume quick question", "/pending"),
     ];
   }
+  const linked = connected({
+    e,
+    show: display,
+    dialog,
+    live: (f) => {
+      scope(f);
+      showLive(true);
+    },
+    go: navigate,
+    run,
+    wait: (label, fn) => {
+      const old = view,
+        ac = new AbortController();
+      controller.current = ac;
+      work(true);
+      display(label, "Working · Esc cancels");
+      void fn(ac.signal)
+        .catch((err) => {
+          set(old);
+          warn(ac.signal.aborted ? "Cancelled" : failure(err));
+        })
+        .finally(() => {
+          work(false);
+          controller.current = null;
+        });
+    },
+  });
   function screen(): View {
     const title = pages[index],
       active = d.pref("active") ? course(d) : null;
@@ -773,10 +807,14 @@ export function App({ engine: e }: { engine: Engine }) {
       (d.list("goal")[0]?.body ?? "Learn anything. Master everything.") +
       (active ? "\n" + pace(d) : "");
     switch (index) {
+      case 9:
+        return linked.schoolView();
+      case 10:
+        return linked.plannerView();
       case 0:
         return {
           title: "Your learning workspace",
-          body: overview,
+          body: overview + "\n" + summaryToday(e),
           actions: [
             ...(e.name === "Offline" ? connect().slice(0, 3) : []),
             ...(active ? [action("Continue learning", tree)] : []),
@@ -1357,7 +1395,8 @@ export function App({ engine: e }: { engine: Engine }) {
           if (+b >= 64)
             scroll(Math.max(0, Math.min(max, start + (b === "64" ? -3 : 3))));
           if (phase === "M" && b === "0" && !modal) {
-            if (+x <= side && +y >= 4 && +y < 14) navigate(+y - 4);
+            if (+x <= side && +y >= 4 && +y < 4 + pages.length)
+              navigate(+y - 4);
             else if (+x > side && +y >= 4 + rh && +y < 4 + rh + mh)
               options[+y - 4 - rh + Math.max(0, selected - mh + 1)]?.go();
           }
@@ -1461,6 +1500,7 @@ export function App({ engine: e }: { engine: Engine }) {
   if (live)
     return (
       <LiveTutor
+        study={focusStudy}
         engine={e}
         bg={bg}
         fg={fg}
@@ -1469,16 +1509,19 @@ export function App({ engine: e }: { engine: Engine }) {
           dictate
             ? (value) => {
                 answerMode(false);
+                scope(undefined);
                 showLive(false);
                 void run("/respond " + value);
               }
             : undefined
         }
         back={() => {
+          scope(undefined);
           showLive(false);
           answerMode(false);
         }}
         palette={() => {
+          scope(undefined);
           showLive(false);
           answerMode(false);
           reset();
@@ -1529,7 +1572,7 @@ export function App({ engine: e }: { engine: Engine }) {
             </Text>
           ))}
           <Box flexGrow={1} />
-          <Text color={muted}> {theme || "dark"} 0.3.1</Text>
+          <Text color={muted}> {theme || "dark"} 0.4.0</Text>
           <Text> </Text>
         </Box>
       )}
