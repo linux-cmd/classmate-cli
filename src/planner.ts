@@ -6,7 +6,7 @@ import { z } from "zod";
 import { course, meta } from "./learn.js";
 import type { Store } from "./store.js";
 import { school } from "./school.js";
-const time = z.number().int().min(0).max(8640000000000000);
+const time = z.number().int().min(0).max(253402214400000);
 const date = z.iso.date();
 const hm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const windowSchema = z
@@ -60,18 +60,19 @@ export const plannerSchema = z
     blocks: z.array(blockSchema).max(20000),
     calendar: z.array(calendarEntry).max(5000),
   })
-  .refine(
-    (p) =>
-      new Set(p.tasks.map((t) => t.id)).size === p.tasks.length &&
-      p.blocks.every((b) => p.tasks.some((t) => b.task === t.id)) &&
-      p.tasks.every(
-        (t) =>
-          p.blocks
-            .filter((b) => b.task === t.id && b.state !== "skip")
-            .reduce((a, b) => a + b.minutes, 0) <= t.minutes,
-      ),
-    "Invalid block references or total minutes",
-  );
+  .refine((p) => {
+    const remaining = new Map(p.tasks.map((t) => [t.id, t.minutes]));
+    if (remaining.size !== p.tasks.length) return false;
+    for (const b of p.blocks) {
+      const v = remaining.get(b.task);
+      if (v === undefined) return false;
+      if (b.state !== "skip") {
+        if (b.minutes > v) return false;
+        remaining.set(b.task, v - b.minutes);
+      }
+    }
+    return true;
+  }, "Invalid block references or total minutes");
 export type Plan = z.infer<typeof plannerSchema>;
 export function defaults(): Plan {
   return {
@@ -254,6 +255,7 @@ export function schedule(p: Plan, now = Date.now(), days = 7) {
     for (const b of existing.filter((b) => b.state === "locked")) {
       const t = p.tasks.find((t) => t.id === b.task)!;
       if (
+        end(b) <= now ||
         b.at < Math.max(from, t.after) ||
         end(b) > Math.min(to, t.due ?? Infinity) ||
         clash(b.at, end(b)) ||
@@ -334,6 +336,15 @@ export function schedule(p: Plan, now = Date.now(), days = 7) {
       }
     }
   }
+  if (days === 7)
+    for (const b of p.blocks)
+      if (
+        b.state === "locked" &&
+        end(b) <= now &&
+        !blocks.includes(b) &&
+        !invalid.includes(b)
+      )
+        invalid.push(b);
   const backlog = ordered.flatMap((t) =>
     left.get(t.id)! > 0 ? [{ ...t, remaining: left.get(t.id)! }] : [],
   );
@@ -361,7 +372,9 @@ export function week(d: Store, now = Date.now()) {
   const body = [
     short,
     p.zone + " · 7 days · " + p.session + "m sessions · " + p.gap + "m breaks",
-    ...result.blocks.map(when),
+    ...result.blocks.map(
+      (b) => (p.blocks.includes(b) ? "Locked · " : "") + when(b),
+    ),
     ...result.invalid.map((b) => "Lock conflict · " + when(b)),
     "",
     "Backlog · " +
@@ -410,11 +423,22 @@ export function changeBlock(
   at = b.at,
 ) {
   const p = planFor(d);
+  if (b.task !== t.id) throw Error("Unknown task");
   if (!p.tasks.some((a) => a.id === t.id)) p.tasks.push(t);
   p.blocks = p.blocks.filter(
     (x) => !(x.task === b.task && b.at === x.at && x.state === "locked"),
   );
   if (action !== "unlock") p.blocks.push({ ...b, at, state: action });
+  if (
+    action === "locked" &&
+    p.blocks.some(
+      (x) =>
+        x.state === "locked" &&
+        x.task === t.id &&
+        (x.at < t.after || x.at + x.minutes * min > (t.due ?? Infinity)),
+    )
+  )
+    throw Error("Check the latest deadline and opening time");
   savePlan(d, p);
 }
 export function exportWeek(d: Store, path: string) {

@@ -5,13 +5,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 const root = fileURLToPath(new URL("../", import.meta.url));
+const voice = process.env.CLASSMATE_VOICE_HOME || join(root, ".voice");
 const python = join(
-  root,
-  ".voice",
+  voice,
   process.platform === "win32" ? "Scripts/python.exe" : "bin/python",
 );
 export const available = () =>
-  existsSync(python) && existsSync(join(root, ".voice/models/model.bin"));
+  existsSync(python) && existsSync(join(voice, "models/model.bin"));
 export const cpuVoices = ["af_heart", "af_bella", "am_adam", "am_michael"];
 const event = z
   .object({
@@ -94,7 +94,10 @@ export class VoiceRuntime {
     settle: (error?: Error) => void;
   };
   private idle?: NodeJS.Timeout;
-  constructor(private memory = false) {}
+  constructor(
+    private memory = false,
+    private idleMinutes = 5,
+  ) {}
   private start() {
     if (this.child) return;
     if (!available())
@@ -102,6 +105,7 @@ export class VoiceRuntime {
         "Run npm run setup:voice -- --download in the checkout or use system speech.",
       );
     const env: NodeJS.ProcessEnv = {
+      CLASSMATE_VOICE_HOME: voice,
       PYTHONUTF8: "1",
       HF_HUB_OFFLINE: "1",
       HF_HUB_DISABLE_TELEMETRY: "1",
@@ -129,7 +133,7 @@ export class VoiceRuntime {
         this.session,
         ...(this.memory ? ["--memory"] : []),
       ],
-      { env, cwd: join(root, ".voice"), windowsHide: true, stdio: "pipe" },
+      { env, cwd: voice, windowsHide: true, stdio: "pipe" },
     );
     this.child = child;
     child.stderr.resume();
@@ -204,7 +208,12 @@ export class VoiceRuntime {
         if (this.active?.id !== id) return;
         clearTimeout(timer);
         this.active = undefined;
-        this.idle = setTimeout(() => this.close(), 300000);
+        this.idle = setTimeout(
+          () => this.close(),
+          (this.idleMinutes >= 1 && this.idleMinutes <= 30
+            ? this.idleMinutes
+            : 5) * 60000,
+        );
         this.idle.unref();
         if (error) no(error);
         else ok();

@@ -1,3 +1,6 @@
+import { Snapshots, pair, syncStatus } from "./snapshots.js";
+import { version, checkUpdates, verifyFile } from "./releases.js";
+import open from "open";
 import { Entry } from "@napi-rs/keyring";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -92,13 +95,32 @@ export function overview(e: Engine) {
       .sort(byDue)[0];
   return [
     week(d).short,
+    ...(s
+      ? [
+          s.courses.length +
+            " school courses · " +
+            s.items.filter(
+              (i) =>
+                !!i.due &&
+                i.due >= Date.now() &&
+                !closed(i) &&
+                (i.kind === "Quiz" || /test|exam/i.test(i.title)),
+            ).length +
+            " upcoming assessments",
+        ]
+      : []),
+    ...d
+      .list("attempt")
+      .filter((r) => meta(r).score < 0.8)
+      .slice(0, 1)
+      .map((r) => "Revisit · " + r.title.slice(0, 70)),
     s
       ? "School · " +
         new Date(s.stamp).toLocaleString() +
         (next ? " · " + next.title + " " + deadline(next) : "")
       : "School · not connected",
     d.read("pair", z.unknown())
-      ? "Snapshot folder linked"
+      ? "Snapshot service paired"
       : "Snapshots · local only",
   ].join("\n");
 }
@@ -415,6 +437,9 @@ export function connected({ e, show, dialog, wait, live, go, run }: UI) {
           a("Import course document", () => go(6)),
         ],
       };
+    const priorities = new Map(
+      planFor(d).tasks.map((t) => [t.source, t.priority]),
+    );
     const ordered = [...s.items].sort(byDue);
     const row = (i: Coursework) =>
       a(i.kind + " · " + i.title + " · " + i.status, () => assignment(s, i));
@@ -441,7 +466,9 @@ export function connected({ e, show, dialog, wait, live, go, run }: UI) {
       body: [
         s.origin +
           " · " +
-          (s.credential ? "Keyring linked" : "Sample") +
+          (s.credential
+            ? "Linked · account …" + s.account.slice(-4)
+            : "Sample") +
           " · " +
           s.courses.length +
           " courses",
@@ -463,6 +490,13 @@ export function connected({ e, show, dialog, wait, live, go, run }: UI) {
         ...upcoming.slice(0, 4).map(row),
         ...(s.credential
           ? [
+              a("Hourly refresh · " + d.pref("canvasInterval", "off"), () => {
+                d.set(
+                  "canvasInterval",
+                  d.pref("canvasInterval") === "on" ? "off" : "on",
+                );
+                home();
+              }),
               a("Refresh Canvas", () =>
                 wait("Refreshing", async (signal) => {
                   await refresh(d, signal);
@@ -487,9 +521,7 @@ export function connected({ e, show, dialog, wait, live, go, run }: UI) {
                       i.status,
                       deadline(i),
                       s.courses.find((c) => c.id === i.course)?.title,
-                      "priority " +
-                        (planFor(d).tasks.find((t) => t.source === i.key)
-                          ?.priority ?? "unset"),
+                      "priority " + (priorities.get(i.key) ?? "unset"),
                     ]
                       .join(" ")
                       .toLowerCase()
@@ -627,6 +659,20 @@ export function connected({ e, show, dialog, wait, live, go, run }: UI) {
             ]
           : []),
         a("Tutor and Live Tutor", tutorAction),
+        ...(b
+          ? [
+              a("Resize and lock block", () =>
+                dialog(
+                  "Session length",
+                  ["Minutes, up to the remaining task estimate"],
+                  ([n]) => {
+                    changeBlock(d, t, { ...b, minutes: Number(n) }, "locked");
+                    planner();
+                  },
+                ),
+              ),
+            ]
+          : []),
         a("Edit estimate and priority", () => edit(t, !!i)),
         a("Postpone task", () =>
           dialog("Earliest start", ["YYYY-MM-DD HH:mm"], ([x]) => {
@@ -640,6 +686,31 @@ export function connected({ e, show, dialog, wait, live, go, run }: UI) {
           : []),
         ...(t.id.startsWith("lesson:")
           ? [a("Resume course", () => run("/resume " + t.id.split(":")[1]))]
+          : []),
+        ...(p.tasks.some((x) => x.id === t.id)
+          ? [
+              a("Remove pending work", () =>
+                show(
+                  "Clear pending work",
+                  "Completed blocks are retained. Automatic suggestions can return if still relevant.",
+                  [
+                    a("Confirm", () => {
+                      const completed = p.blocks
+                        .filter((x) => x.task === t.id && x.state === "done")
+                        .reduce((n, b) => n + b.minutes, 0);
+                      p.blocks = p.blocks.filter(
+                        (x) => x.task !== t.id || x.state === "done",
+                      );
+                      p.tasks = p.tasks.filter((x) => x.id !== t.id);
+                      if (completed) p.tasks.push({ ...t, minutes: completed });
+                      savePlan(d, p);
+                      planner();
+                    }),
+                    a("Cancel", planner),
+                  ],
+                ),
+              ),
+            ]
           : []),
         a("Planner", planner),
       ],
@@ -750,6 +821,12 @@ export function connected({ e, show, dialog, wait, live, go, run }: UI) {
           delete p.alternate;
           update();
         }),
+        ...Object.keys(p.exceptions).map((k) =>
+          a("Clear exception " + k, () => {
+            delete p.exceptions[k];
+            update();
+          }),
+        ),
         ...p.calendar.map((c) =>
           a("Remove " + stamp(c.start, p.zone) + " " + c.title, () => {
             p.calendar = p.calendar.filter((x) => x.key !== c.key);
@@ -783,9 +860,170 @@ export function connected({ e, show, dialog, wait, live, go, run }: UI) {
           ),
         ),
         ...backlog.map((t) => a("Backlog · " + t.title, () => taskView(t))),
+        a("All tasks and history", () =>
+          show("Study tasks", "Includes completed and future reservations", [
+            ...p.tasks.map((t) => a(t.title, () => taskView(t))),
+            ...p.blocks
+              .filter((b) => b.state === "locked")
+              .map((b) =>
+                a("Reservation " + when(b), () =>
+                  taskView(
+                    p.tasks.find((t) => t.id === b.task)!,
+                    b,
+                  ),
+                ),
+              ),
+            ...p.calendar.map((c) =>
+              a("Prepare for " + c.title, () =>
+                edit(
+                  {
+                    title: c.title,
+                    minutes: 30,
+                    priority: 3,
+                    exam: false,
+                    after: 0,
+                    due: c.start,
+                    id: "event:" + c.key.slice(0, 90),
+                    source: "event:" + c.key,
+                  },
+                  true,
+                ),
+              ),
+            ),
+            a("Planner", planner),
+          ]),
+        ),
         a("School", home),
       ],
     };
   }
-  return { schoolView, plannerView, tutor };
+  function snapshots() {
+    const p = pair(d);
+    function request(
+      op: "inspect" | "push" | "pull" | "recover",
+      n = 0,
+      file = "",
+    ) {
+      dialog(
+        "Snapshots · " + op,
+        [
+          "Loopback tunnel port · " + (p?.port ?? 8791),
+          "Service key · masked",
+          ...(op === "inspect"
+            ? []
+            : ["Separate encryption passphrase · 12+ characters"]),
+        ],
+        ([port, token, pw]) => {
+          if (token === pw) throw Error("Use different credentials");
+          wait("Snapshot " + op, async (signal) => {
+            const remote = new Snapshots(d, Number(port), token);
+            let body = "";
+            if (op === "recover") {
+              await remote.recover(n, file, pw, signal);
+              body =
+                "Downloaded encrypted recovery file. Restore in a separate profile to compare.";
+            } else if (op === "inspect")
+              body =
+                "Remote revision " +
+                (await remote.head(signal)) +
+                " · " +
+                syncStatus(d);
+            else
+              body =
+                "Completed " +
+                op +
+                " · revision " +
+                (await remote[op](pw, signal));
+            show("Snapshots", body, [a("Manage snapshots", snapshots)]);
+          });
+        },
+        true,
+      );
+    }
+    show(
+      "Encrypted snapshots",
+      syncStatus(d) +
+        "\nOne workspace per SSH tunnel. Push shares learning records including notes, chats, imported documents and independent planner tasks. Review their contents first. Canvas cache, linked tasks, calendars and device settings stay local. Pull replaces the portable records only if unchanged. No automatic merge.",
+      [
+        a("Inspect remote revision", () => request("inspect")),
+        a(p ? "Push changes" : "Initialize from this device", () =>
+          request("push"),
+        ),
+        a(p ? "Pull if unchanged" : "Pair and pull into empty profile", () =>
+          request("pull"),
+        ),
+        a("Recover revision to separate encrypted file", () =>
+          dialog(
+            "Recovery",
+            ["Revision number", "New local path"],
+            ([n, path]) => request("recover", Number(n), path),
+          ),
+        ),
+        a("Disconnect · keep both copies", () => {
+          d.clear("pair");
+          snapshots();
+        }),
+      ],
+    );
+  }
+  function updates() {
+    const preview = d.pref("releaseChannel") === "preview";
+    show(
+      "Software updates",
+      "Installed " +
+        version +
+        " · " +
+        (preview ? "stable + preview" : "stable only") +
+        "\nManual download only. Verify the local installer against GitHub before launching.",
+      [
+        a("Check GitHub", () =>
+          wait("Checking releases", async (signal) => {
+            const rows = await checkUpdates(signal, preview);
+            show(
+              "Releases · installed " + version,
+              [
+                "No automatic downloads. Windows installers are unsigned.",
+                ...rows.map((r) => r.tag + " · " + r.url + "\n" + r.notes),
+              ].join("\n\n") +
+                (rows.length ? "" : "\nNo releases in this channel."),
+              [
+                ...rows.flatMap((r) => [
+                  a("Open release " + r.tag, () =>
+                    wait("Opening GitHub", async () => {
+                      await open(r.url);
+                      updates();
+                    }),
+                  ),
+                  ...(r.asset
+                    ? [
+                        a("Verify downloaded " + r.tag, () =>
+                          dialog(
+                            "Verify installer",
+                            ["Local installer path"],
+                            ([path]) =>
+                              wait("Checking SHA-256", async () =>
+                                show(
+                                  "Verification",
+                                  await verifyFile(path, r.asset!),
+                                  [a("Updates", updates)],
+                                ),
+                              ),
+                          ),
+                        ),
+                      ]
+                    : []),
+                ]),
+                a("Back", updates),
+              ],
+            );
+          }),
+        ),
+        a(preview ? "Hide previews" : "Show previews", () => {
+          d.set("releaseChannel", preview ? "stable" : "preview");
+          updates();
+        }),
+      ],
+    );
+  }
+  return { schoolView, plannerView, tutor, snapshots, updates };
 }

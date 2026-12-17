@@ -1,3 +1,4 @@
+import { refresh as refreshSchool } from "./school.js";
 import { connected, overview as summaryToday } from "./connected.js";
 import type { Focus } from "./engine.js";
 import { LiveTutor } from "./live.js";
@@ -205,6 +206,31 @@ export function App({ engine: e }: { engine: Engine }) {
     const timer = setInterval(() => tick(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [deadline]);
+  const automatic = d.pref("canvasInterval") === "on";
+  useEffect(() => {
+    if (!automatic) return;
+    const ac = new AbortController();
+    let running = false;
+    const timer = setInterval(async () => {
+      if (running || controller.current) return;
+      running = true;
+      try {
+        await refreshSchool(d, ac.signal);
+        tick(Date.now());
+      } catch {
+        if (!ac.signal.aborted)
+          warn(
+            "Canvas refresh incomplete. Previous snapshot kept. Retry in School.",
+          );
+      } finally {
+        running = false;
+      }
+    }, 3600000);
+    return () => {
+      clearInterval(timer);
+      ac.abort();
+    };
+  }, [automatic, d]);
   const activeProvider = e.name;
   useEffect(() => {
     let active = true;
@@ -938,6 +964,15 @@ export function App({ engine: e }: { engine: Engine }) {
               "Auto research · " + d.pref("research", "off"),
               "/auto-research " + (d.pref("research") === "on" ? "off" : "on"),
             ),
+            action("Encrypted snapshots", linked.snapshots),
+            action("Software updates", linked.updates),
+            action("Voice idle timeout", () =>
+              dialog("Voice idle timeout", ["Minutes · 1 to 30"], ([n]) => {
+                if (!Number.isInteger(+n) || +n < 1 || +n > 30)
+                  throw Error("Use 1–30 minutes");
+                d.set("speechIdle", n);
+              }),
+            ),
             action("Encrypted backup", () => protect(false)),
             action("Restore encrypted backup", () => protect(true)),
           ],
@@ -1572,7 +1607,7 @@ export function App({ engine: e }: { engine: Engine }) {
             </Text>
           ))}
           <Box flexGrow={1} />
-          <Text color={muted}> {theme || "dark"} 0.4.0</Text>
+          <Text color={muted}> {theme || "dark"} 0.4-pre</Text>
           <Text> </Text>
         </Box>
       )}

@@ -15,3 +15,8 @@ coverage/
 __pycache__/
 *.wav
 *.pcm
+
+snapshots/
+*.cm
+*.part
+release/

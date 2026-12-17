@@ -1,8 +1,9 @@
 {
   "name": "classmate-cli",
-  "version": "0.3.1-preview.2",
+  "version": "0.4.0-preview.1",
   "description": "Learn anything. Master everything. A local-first terminal learning environment.",
   "scripts": {
+    "package:windows": "node packaging/windows.mjs",
     "build": "node setup.mjs && tsc && node studio/build.mjs",
     "start": "node dist/main.js",
     "test": "node --test tests/*.mjs",

@@ -181,7 +181,9 @@ export class Engine {
           "\nLive Tutor · " +
           (voiceInstalled()
             ? "local companion detected · npm run doctor:voice verifies models"
-            : "optional · npm run setup:voice -- --download") +
+            : process.env.CLASSMATE_INSTALLED
+              ? "optional · voice-setup.cmd --download"
+              : "optional · npm run setup:voice -- --download") +
           "\nSystem speech · " +
           (process.platform === "win32"
             ? "Windows default microphone and system voices (device permissions required)"

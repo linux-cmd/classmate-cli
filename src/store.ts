@@ -1,3 +1,4 @@
+import { plannerSchema } from "./planner.js";
 import { checkSession, sessionSchema } from "./assessment.js";
 import { seal, unseal } from "./backup.js";
 import { validate, plan, quiz } from "./learn.js";
@@ -186,30 +187,59 @@ pragma user_version=1;commit;`);
     if (r) this.update(r, v);
     else this.add("setting", k, v);
   }
-  backup(path: string, password?: string) {
-    const raw = JSON.stringify({
+  snapshot(portable = false) {
+    const planner = this.read("planner", plannerSchema);
+    return JSON.stringify({
+      planner:
+        portable && planner
+          ? {
+              ...planner,
+              calendar: [],
+              tasks: planner.tasks.filter((t) => !t.source),
+              blocks: planner.blocks.filter((b) =>
+                planner.tasks.some((t) => t.id === b.task && !t.source),
+              ),
+            }
+          : planner,
       version: 1,
       rows: this.db
         .prepare(
-          "select * from records where kind!='setting' or title in ('paper','active','profile','thread','last','unit','step') or title like 'skip:%'",
+          "select * from records where kind!='setting' or title in ('paper','active','profile','thread','last','unit','step') or title like 'skip:%' order by id",
         )
         .all(),
     });
+  }
+  backup(path: string, password?: string) {
+    const raw = this.snapshot();
     writeFileSync(path, password === undefined ? raw : seal(raw, password), {
       flag: "wx",
       mode: 0o600,
     });
   }
   restore(path: string, password?: string) {
+    this.replace(unseal(readFileSync(path, "utf8"), password));
+  }
+  replace(
+    raw: string,
+    sync = false,
+    confirm?: () => void,
+    commit?: () => void,
+  ) {
     const data = z
       .object({
+        planner: plannerSchema.optional(),
         version: z.literal(1),
         rows: z.array(row.refine(validateLearningRow)),
       })
-      .parse(JSON.parse(unseal(readFileSync(path, "utf8"), password)));
+      .parse(JSON.parse(raw));
     this.transaction(() => {
+      confirm?.();
       const prefs = this.list("setting").filter(
         (r) =>
+          (sync &&
+            !/^(paper|active|profile|thread|last|unit|step|skip:.*)$/.test(
+              r.title,
+            )) ||
           r.title.startsWith("speech") ||
           r.title === "voice" ||
           r.title === "theme",
@@ -236,10 +266,30 @@ pragma user_version=1;commit;`);
         if (r.kind === "attempt" && m.session)
           this.get(m.session, "assessment");
       }
+      if (
+        sync &&
+        (data.planner?.calendar.length ||
+          data.planner?.tasks.some((t) => t.source))
+      )
+        throw Error("Unexpected school or calendar data");
+      const local = this.read("planner", plannerSchema);
+      if (sync && local) {
+        const own = local.tasks.filter((t) => t.source);
+
+        const merged = data.planner ?? { ...local, blocks: [], tasks: [] };
+        merged.calendar = local.calendar;
+        merged.tasks = [...merged.tasks, ...own];
+        merged.blocks.push(
+          ...local.blocks.filter((b) => own.some((t) => t.id === b.task)),
+        );
+        this.put("planner", plannerSchema, merged);
+      } else if (data.planner) this.put("planner", plannerSchema, data.planner);
+      else this.clear("planner");
       for (const r of prefs) this.set(r.title, r.body);
       if (this.pref("paper"))
         this.get(Number(this.pref("paper")), "assessment");
       if (this.pref("active")) this.get(Number(this.pref("active")), "course");
+      commit?.();
     });
   }
 }

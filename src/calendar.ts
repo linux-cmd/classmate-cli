@@ -52,7 +52,7 @@ export function parseCalendar(raw: string, zone: string, now: number) {
       if (end < now - 86400000) continue;
       items.push({
         key: createHash("sha256")
-          .update(e.uid + ":" + start)
+          .update(e.uid + ":" + (e.isRecurring() ? start : "single"))
           .digest("hex"),
         start,
         end: Math.max(start + 60000, end),

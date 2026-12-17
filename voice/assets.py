@@ -7,7 +7,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-root = Path(__file__).resolve().parents[1] / ".voice" / "models"
+root = Path(os.environ.get("CLASSMATE_VOICE_HOME", Path(__file__).resolve().parents[1] / ".voice")) / "models"
 talker = "qwen-talker-0.6b-customvoice-Q8_0.gguf"
 codec = "qwen-tokenizer-12hz-Q8_0.gguf"
 qwen = ("Serveurperso/Qwen3-TTS-GGUF", "b7ee2e8c7459c3bea99da23e3d178125a7d1713c", {

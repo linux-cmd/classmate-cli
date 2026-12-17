@@ -268,6 +268,8 @@ export class Canvas implements Connector {
         syllabus: html(r.syllabus_body),
       }),
     );
+    if (JSON.stringify(courses).includes(this.token))
+      throw Error("Refused echoed Canvas credential");
     return { account, courses };
   }
   async collect(selected: string[], grades: boolean, signal: AbortSignal) {
@@ -376,6 +378,12 @@ export class Canvas implements Connector {
         if (r.context_code === "course_" + c.id) add("Event", r, "");
       for (const r of await optional("planner/items?" + ctx, "planner"))
         if (String(r.course_id) === c.id && r.plannable_id) {
+          if (
+            ["assignment", "quiz", "announcement", "calendar_event"].includes(
+              String(r.plannable_type),
+            )
+          )
+            continue;
           const p = record.parse(r.plannable);
           add(
             "Planner",
@@ -389,6 +397,8 @@ export class Canvas implements Connector {
           );
         }
     }
+    if (JSON.stringify([courses, ...items.values()]).includes(this.token))
+      throw Error("Refused echoed Canvas credential");
     return schoolSchema.parse({
       origin: this.origin,
       account,
@@ -405,14 +415,20 @@ export function removeSchool(d: Store) {
   const s = school(d);
   if (s?.credential) key(s.credential).deleteCredential();
   d.clear("school");
+  d.set("canvasInterval", "off");
 }
 export function connectSchool(d: Store, data: School, token?: string) {
   if (school(d)) throw Error("Remove the previous connection first");
   const uid = token ? randomUUID() : undefined;
   if (token && uid) {
     const entry = key(uid);
-    entry.setPassword(token);
-    if (entry.getPassword() !== token)
+    const sealed = JSON.stringify({
+      token,
+      origin: data.origin,
+      account: data.account,
+    });
+    entry.setPassword(sealed);
+    if (entry.getPassword() !== sealed)
       throw Error("Unlock your system keyring");
   }
   try {
@@ -429,7 +445,12 @@ export async function refresh(
 ) {
   const old = school(d);
   if (!old) throw Error("Connect a school first");
-  const token = old.credential ? key(old.credential).getPassword() : null;
+  const raw = old.credential ? key(old.credential).getPassword() : null;
+  const grant = raw ? JSON.parse(raw) : null;
+  const token =
+    grant?.origin === old.origin && grant?.account === old.account
+      ? grant.token
+      : null;
   if (!fixture && !token)
     throw Error("No active credential. Reconnect or use calendar import.");
   const fresh = await (fixture ?? new Canvas(old.origin, token!)).collect(
@@ -441,7 +462,12 @@ export async function refresh(
   if (
     old.origin !== fresh.origin ||
     old.account !== fresh.account ||
-    fresh.warnings.length ||
+    fresh.warnings.some((w) => !old.warnings.includes(w)) ||
+    old.courses.some(
+      (c) =>
+        old.items.some((i) => i.course === c.id && i.kind === "Assignment") &&
+        !fresh.items.some((i) => i.course === c.id && i.kind === "Assignment"),
+    ) ||
     (old.items.length && !fresh.items.length)
   )
     throw Error(

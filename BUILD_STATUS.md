@@ -2,6 +2,8 @@
 
 Starting commit 2eed69e. Build, check, 62 application, 11 audio and five Chrome studio checks passed. No live Canvas or device testing. Stage A · 69 application checks passed including schema 2 upgrade, credential isolation, mock Canvas pagination and refresh, DST, ICS and narrow School → Planner → Live Tutor. Personal testing is origin-gated. Public OAuth needs institution provisioning.
 
+Stage B · authenticated loopback snapshot service passed isolated round trips, divergent edit rejection and tamper tests. Official GitHub checker returned stable and preview channels. Initial Windows installer passed isolated installation, repair and removal with system Node and Git off PATH. Full suite currently 75 tests. No pristine VM or live OAuth institution. Final artifact and CI pending.
+
 # ClassMate CLI 0.3.1-preview.2 · Playback hotfix
 
 C02 WASAPI #36 rejected 24 kHz mono (-9997). Confirmed 48 kHz stereo chime and Qwen speech on the physical endpoint with the listener. No microphone access. The 35% chime wrote 28,800 stereo frames and the spoken test wrote 266,640, both with zero reported underruns. Qwen model readiness took 49.029 s cold. The first output write completed 344 ms after the first phrase. These are device and worker observations, not acoustic latency measurements.

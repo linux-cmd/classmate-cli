@@ -314,3 +314,79 @@ test("Narrow Ink School to Planner to AP Physics Live Tutor without audio", asyn
   assert.match(frame(), /LIVE TUTOR/);
   assert.match(frame(), /Momentum review/);
 });
+
+test("Canvas optional materials, grades and student isolation", async () => {
+  const transport = async (u) => {
+    const path = u.pathname.split("/").pop();
+    return reply(
+      {
+        profile: { id: 7 },
+        courses: [{ id: 1, name: "Course", syllabus_body: "<p>Unit 1</p>" }],
+        assignments: [
+          {
+            id: 1,
+            name: "Work",
+            submission: { user_id: "7", grade: "A", workflow_state: "graded" },
+          },
+        ],
+        self: {
+          user_id: "7",
+          submission_comments: [{ comment: "Check units" }],
+        },
+        modules: [{ id: 1, name: "Unit", items: [{ title: "Lecture" }] }],
+        quizzes: [{ id: 2, title: "Review" }],
+        announcements: [{ id: 3, title: "Welcome", context_code: "course_1" }],
+        calendar_events: [
+          { id: 4, title: "Lecture", context_code: "course_1" },
+        ],
+        items: [
+          {
+            course_id: 1,
+            plannable_type: "wiki_page",
+            plannable_id: 6,
+            plannable: { title: "Sheet" },
+          },
+        ],
+      }[path] ?? [],
+    );
+  };
+  const c = await new Canvas(origin, credential, transport).collect(
+    ["1"],
+    true,
+    signal(),
+  );
+  assert.equal(c.items.length, 6);
+  assert.equal(c.items[0].grade, "A");
+  assert.equal(c.items[0].feedback, "Check units");
+  assert.equal(c.courses[0].syllabus, "Unit 1");
+  assert.equal(c.items.find((i) => i.kind === "Module").body, "Lecture");
+});
+test("A/B exceptions, skip, move and encrypted planner restore preserve local preferences", () => {
+  const d = new Store(),
+    p = defaults();
+  p.zone = zone;
+  p.anchor = day;
+  p.alternate = { start: "12:00", end: "13:00", limit: 20 };
+  p.exceptions[day] = { ...p.week[0], limit: 0 };
+  savePlan(d, p);
+  const t = addTask(d, {
+    title: "A course",
+    minutes: 30,
+    due: null,
+    id: "first",
+    priority: 3,
+  });
+  const block = week(d, ms("07:00")).blocks[0];
+  assert.equal(block.at, instant("2027-03-09", "12:00", zone));
+  changeBlock(d, t, block, "skip");
+  const after = week(d, ms("07:00")).blocks[0];
+  assert.equal(after.at, block.at + 20 * 60000);
+  changeBlock(d, t, after, "locked", after.at + 5 * 60000);
+  const path = join(dir, "planner.cm");
+  d.backup(path, "fixture passphrase");
+  const b = new Store();
+  b.set("speechOutput", "unique");
+  b.restore(path, "fixture passphrase");
+  assert.equal(b.pref("speechOutput"), "unique");
+  assert.equal(planFor(b).blocks[1].at, after.at + 5 * 60000);
+});

@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const win = process.platform === "win32";
-const python = join(root, ".voice", win ? "Scripts/python.exe" : "bin/python");
+const voice = process.env.CLASSMATE_VOICE_HOME || join(root, ".voice");
+const python = join(voice, win ? "Scripts/python.exe" : "bin/python");
 const run = (bin, args, optional = false) => {
   const proc = spawnSync(bin, args, {
     cwd: root,
@@ -30,7 +31,7 @@ if (process.argv[2] === "setup") {
       ...(win ? ["-3.12"] : []),
       "-m",
       "venv",
-      ".voice",
+      voice,
     ]);
   const pip = [
     "-m",

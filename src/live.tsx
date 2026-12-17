@@ -70,7 +70,11 @@ export function LiveTutor({
 }: Props) {
   const { columns, rows } = useWindowSize(),
     { exit } = useApp();
-  const [runtime] = useState(() => companion ?? new VoiceRuntime());
+  const [runtime] = useState(
+    () =>
+      companion ??
+      new VoiceRuntime(false, Number(e.db.pref("speechIdle", "5"))),
+  );
   const db = e.db,
     native = !!companion || available();
   const [engine, select] = useState(native ? "Qwen" : "Text");
