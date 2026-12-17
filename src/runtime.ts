@@ -176,7 +176,7 @@ export class VoiceRuntime {
     input.write(line);
   }
   begin(
-    kind: "talk" | "listen",
+    kind: "talk" | "listen" | "warm",
     opts: z.input<typeof settings>,
     notify: (e: VoiceEvent) => void,
   ) {

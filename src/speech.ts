@@ -13,6 +13,8 @@ const words: Record<string, string> = {
   λ: "lambda",
   ρ: "rho",
   ω: "omega",
+  "<": "less than",
+  ">": "greater than",
   "≤": "less than or equal to",
   "≥": "greater than or equal to",
   "≠": "not equal to",
@@ -37,10 +39,11 @@ function plain(s: string) {
       "Force equals mass times acceleration",
     )
     .replace(/∫\s*f\(x\)\s*d\s*x/g, "the integral of f of x with respect to x")
-    .replace(/\bH₂O\b|\bH2O\b/g, "water")
+    .replace(/\bH(?:₂|2)O\b/g, "water")
     .replace(/CO₂|\bCO2\b/g, "carbon dioxide")
     .replace(/\bm\/s(?:²|\^2)/g, "meters per second squared")
     .replace(/\bm\/s\b/g, "meters per second")
+    .replace(/([a-z0-9])\s*\*\s*([a-z0-9])/gi, "$1 times $2")
     .replace(/\bkg\b/g, "kilograms")
     .replace(/\be\.g\./gi, "for example")
     .replace(/\bi\.e\./gi, "that is")
@@ -55,7 +58,7 @@ function plain(s: string) {
         ? " " + words[x] + " "
         : " to the power " + x.normalize("NFKC") + " ",
     )
-    .replace(/[πθαβγΔσμλρω≤≥≠≈=×·⋅÷−±+∞%]/gu, (x) => " " + words[x] + " ");
+    .replace(/[πθαβγΔσμλρω<>≤≥≠≈=×·⋅÷−±+∞%]/gu, (x) => " " + words[x] + " ");
 }
 function formula(tex: string) {
   const x = unicodeMath(tex);

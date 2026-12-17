@@ -63,7 +63,11 @@ function notation(n: Tree, depth = 0): string {
     case "munderover":
       return base + exponent(b, true) + exponent(c);
     case "mfrac":
-      return group(a) + "/" + group(b);
+      return (
+        group(a) +
+        "/" +
+        (/^(?:[\p{L}]|\d+(?:\.\d+)?)$/u.test(b) ? b : "(" + b + ")")
+      );
     case "msqrt":
       return "√(" + v.join("") + ")";
     case "mroot":

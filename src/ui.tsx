@@ -887,7 +887,7 @@ export function App({ engine: e }: { engine: Engine }) {
           body: "Selected   " + e.name + "   /   " + d.pref("model", "auto"),
           actions: [
             ...connect(),
-            button("Studio dependency status", "/capabilities"),
+            button("Studio and voice setup", "/capabilities"),
             ...["dark", "light", "oled"].map((t) =>
               button("Appearance   " + t, "/theme " + t),
             ),
@@ -1512,7 +1512,7 @@ export function App({ engine: e }: { engine: Engine }) {
             </Text>
           ))}
           <Box flexGrow={1} />
-          <Text color={muted}> {theme || "dark"} 0.3</Text>
+          <Text color={muted}> {theme || "dark"} 0.3.1</Text>
           <Text> </Text>
         </Box>
       )}

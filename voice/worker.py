@@ -5,11 +5,11 @@ import json
 import queue
 import threading
 import time
-from pathlib import Path
 
 # Native libraries can write diagnostics to fd 1. Keep protocol framing separate.
 wire = os.fdopen(os.dup(1), "w", encoding="utf-8")
 os.dup2(2, 1)
+from playback import Playback
 from assets import root, talker, codec, qwen, kokoro, whisper, valid
 import numpy as np
 import psutil
@@ -85,7 +85,7 @@ class Turn:
     def stop(self):
         self.cancel.set()
         self.resume.set()
-        if tts and self.kind == "talk":
+        if tts and self.kind in ("talk","warm"):
             tts.stop()
 
     def text(self):
@@ -99,7 +99,7 @@ class Turn:
             yield part
 
     def put(self, pcm):
-        # The engine calls this synchronously. PortAudio writes apply backpressure.
+        # Native synthesis blocks once the playback buffer fills.
         for offset in range(0, len(pcm), 960):
             self.resume.wait()
             if self.cancel.is_set():
@@ -110,13 +110,17 @@ class Turn:
             self.samples += len(a)
             if self.samples > 24000 * 240:
                 raise RuntimeError("limit")
-            if memory:
-                if self.options.get("loopback"):
-                    self.audio.append(a)
-            else:
-                self.stream.write((a * self.options["volume"] / 100).astype("<i2").tobytes())
-            if self.samples % 4800 < len(a):
-                self.level(a.astype("float32") / 32768)
+            self.playback.put((a,self.samples))
+
+    def output(self, item):
+        a, count = item
+        if memory:
+            if self.options.get("loopback"):
+                self.audio.append(a)
+        else:
+            self.stream.write((a * self.options["volume"] / 100).astype("<i2").tobytes())
+        if count % 4800 < len(a):
+            self.level(a.astype("float32") / 32768)
 
     def level(self, a):
         if a.size:
@@ -148,11 +152,21 @@ class Turn:
             send(self.id, "ready", names=[v.name for v in voices])
         if self.cancel.is_set():
             return
+        if self.kind=="warm":
+            if engine is cpu:
+                cpu.create("Ready.",voice=self.options["voice"])
+            return
         if not memory:
-            import sounddevice as sd
-            self.stream = sd.RawOutputStream(device=self.options.get("device"), samplerate=24000,
-                                             channels=1, dtype="int16", latency="low")
-            self.stream.start()
+            try:
+                import sounddevice as sd
+                self.stream = sd.RawOutputStream(device=self.options.get("device"), samplerate=24000,
+                                                 channels=1, dtype="int16", latency="low")
+                self.stream.start()
+            except Exception:
+                if self.stream:
+                    self.stream.close()
+                raise RuntimeError("device")
+        self.playback = Playback(self.output, self.cancel, self.resume)
         engine.queue = self
         try:
             for phrase in generate_sentences(self.text(), tokenizer="rule-based", context_size=3,
@@ -184,11 +198,15 @@ class Turn:
                      ram=psutil.Process().memory_info().rss//1048576)
         finally:
             engine.queue = queue.Queue()
-            if self.stream:
-                try:
-                    self.stream.abort() if self.cancel.is_set() else self.stream.stop()
-                finally:
-                    self.stream.close()
+            try:
+                self.playback.drain()
+            finally:
+                if self.stream:
+                    try:
+                        self.stream.abort() if self.cancel.is_set() else self.stream.stop()
+                    finally:
+                        self.stream.close()
+            self.playback = None
         if self.audio and not self.cancel.is_set():
             data = np.concatenate(self.audio).astype("float32") / 32768
             data = np.interp(np.arange(0, len(data), 1.5), np.arange(len(data)), data).astype("float32")
@@ -260,7 +278,7 @@ def worker():
         try:
             turn.started,turn.cpu = start(),time.process_time()
             if not turn.cancel.is_set():
-                if turn.kind=="talk":
+                if turn.kind in ("talk","warm"):
                     turn.talk()
                 else:
                     turn.listen()
@@ -284,14 +302,14 @@ def dispatch(msg):
     op = msg["op"]
     if type(i) is not int or i<1:
         return
-    if op in ("talk","listen"):
+    if op in ("talk","listen","warm"):
         if current and i <= current.id:
             return
         if current and not current.ended:
             current.stop()
         if msg.get("device") is not None and (type(msg["device"]) is not int or msg["device"]<0):
             raise ValueError()
-        if op=="talk" and (not 0.7<=msg["speed"]<=1.4 or not isinstance(msg["voice"],str) or len(msg["voice"])>40 or not 0<=msg["volume"]<=100):
+        if op in ("talk","warm") and (not 0.7<=msg["speed"]<=1.4 or not isinstance(msg["voice"],str) or len(msg["voice"])>40 or not 0<=msg["volume"]<=100):
             raise ValueError()
         current = Turn(msg)
         jobs.put_nowait(current)

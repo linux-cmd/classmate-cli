@@ -22,6 +22,11 @@ jobs:
       - run: npm run build
       - run: npm run check
       - run: npm test
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Check bounded playback with an in-memory sink
+        run: python voice/test_playback.py
       - run: node dist/main.js /stats
         env:
           CLASSMATE_HOME: .classmate

@@ -1,3 +1,4 @@
+import { available as voiceInstalled } from "./runtime.js";
 import { Voicebox } from "./voicebox.js";
 import { mean, median, sampleStandardDeviation } from "simple-statistics";
 import { binomial } from "./math.js";
@@ -97,7 +98,7 @@ export class Engine {
           "/profile your background, goals, preferred pace and learning style",
         );
       case "/commands":
-        return "ClassMate CLI · Learn anything. Master everything.\nConnect   /login   /cloud   /ollama   /models   /status   /offline\nStudy     /profile   /quick topic   /deep topic   /exam topic   /project topic\nLearn     /resume ID   /lesson 1   /ask question   /save   /lessons\nExam      /test exam 5 600 all MCQ   /respond A   /jump 2   /submit   /papers\nPractice  /quiz 1 MCQ   /hint   /answer A   /review   /flip   /rate 3\nLibrary   /import path   /study ID question   /note text   /search term\nProgress  /knowledge   /stats   /goal text   /history   /open ID\nStudio    /sample 1 2 3   /binomial 10 0.5 4   /math   /calc diff x^2   /prove x^2 | 2*x   /simulate sampling   /explore   /python statistics   /close   /capabilities\nCtrl K finds commands in the full-screen app.";
+        return "ClassMate CLI · Learn anything. Master everything.\nConnect   /login   /cloud   /ollama   /models   /status   /offline\nStudy     /profile   /quick topic   /deep topic   /exam topic   /project topic\nLearn     /resume ID   /lesson 1   /ask question   /save   /lessons\nExam      /test exam 5 600 all MCQ   /respond A   /jump 2   /submit   /papers\nPractice  /quiz 1 MCQ   /hint   /answer A   /review   /flip   /rate 3\nLibrary   /import path   /study ID question   /note text   /search term\nProgress  /knowledge   /stats   /goal text   /history   /open ID\nStudio    /sample 1 2 3   /binomial 10 0.5 4   /math   /calc diff x^2   /prove x^2 | 2*x   /simulate sampling   /explore   /python statistics   /close   /capabilities\nVoice     AI Tutor → Live Tutor   /voices   /speak ID   /voicebox\nCtrl K finds commands in the full-screen app.";
       case "/focus": {
         const target = this.selection;
         if (!target) throw Error("Choose Send to terminal on a concept first.");
@@ -115,7 +116,11 @@ export class Engine {
           (installed()
             ? "installed"
             : "run npm run setup:studio in the checkout, then reopen") +
-          "\nSpeech · " +
+          "\nLive Tutor · " +
+          (voiceInstalled()
+            ? "local companion detected · npm run doctor:voice verifies models"
+            : "optional · npm run setup:voice -- --download") +
+          "\nSystem speech · " +
           (process.platform === "win32"
             ? "Windows default microphone and system voices (device permissions required)"
             : "Text fallback · playback requires say or espeak-ng") +

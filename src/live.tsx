@@ -1,6 +1,7 @@
+import { suggested, command } from "./activities.js";
 import { sheet, promptFor } from "./assessment.js";
 import { Box, Text, useInput, useApp, useWindowSize } from "ink";
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useEffect, useRef, useState } from "react";
 import { Engine, modes, type Mode } from "./engine.js";
 import {
   VoiceRuntime,
@@ -51,12 +52,19 @@ export function LiveTutor({
     [tempo, setTempo] = useState(1);
   const [voice, setVoice] = useState(speakers[0]);
   const [volume, setVolume] = useState(80);
+  const [previous] = useState(() =>
+    onAnswer
+      ? undefined
+      : db
+          .list("chat")
+          .find((r) => meta(r).thread === db.pref("thread", "first")),
+  );
   const [state, status] = useState("Ready");
   const [text, setText] = useState(() =>
-      onAnswer ? promptFor(sheet(db).m) : "",
+      onAnswer ? promptFor(sheet(db).m) : (previous?.body ?? ""),
     ),
     [input, type] = useState(""),
-    [question, ask] = useState("");
+    [question, ask] = useState(previous?.title ?? "");
   const [message, note] = useState(
     onAnswer
       ? "Enter saves your answer for grading when submitted."
@@ -81,9 +89,9 @@ export function LiveTutor({
   const [speaking, sound] = useState(false);
   const [mutedSpeech, disable] = useState(false);
   const [recording, record] = useState(false);
-  const course = db
-    .list("course")
-    .find((r) => r.id === Number(db.pref("active")));
+  const [course] = useState(() =>
+    db.list("course").find((r) => r.id === Number(db.pref("active"))),
+  );
   const unit = course
     ? meta(course).units?.[Number(db.pref("unit")) - 1]?.concept
     : "";
@@ -297,121 +305,196 @@ export function LiveTutor({
   const cycle = <T,>(values: T[], v: T) =>
     values[(values.indexOf(v) + 1) % values.length];
   const canListen = native || process.platform === "win32";
-  const controls: Action[] = busy
-    ? [
-        ...(recording
-          ? [action("Finish recording", () => finish.current?.())]
-          : [
-              ...((engine === "Qwen" || engine === "Kokoro") && !mutedSpeech
-                ? [
-                    action(pause ? "Resume" : "Pause", () => {
-                      if (job.current) {
-                        if (pause) job.current.resume();
-                        else job.current.pause();
-                        paused(!pause);
-                      }
-                    }),
-                  ]
-                : []),
-              ...(canListen
-                ? [action("Interrupt & record", () => void listen())]
-                : []),
-            ]),
-        action("Stop", cancel),
-      ]
-    : [
-        ...(canListen ? [action("Record", () => void listen())] : []),
-        ...(!onAnswer
-          ? [
-              action(mode, () =>
-                setMode(cycle(Object.keys(modes) as Mode[], mode)),
-              ),
-              action(engine, () =>
-                select(
-                  cycle(
-                    native
-                      ? ["Qwen", "Kokoro", "System", "Text"]
-                      : ["System", "Text"],
-                    engine,
-                  ),
-                ),
-              ),
-              ...(engine === "Qwen" || engine === "Kokoro"
-                ? [
-                    ...(engine === "Kokoro"
-                      ? [
-                          action(cpuVoice, () =>
-                            setCPU(cycle(cpuVoices, cpuVoice)),
-                          ),
-                          action(tempo + "×", () =>
-                            setTempo(cycle([1, 1.1, 1.2, 0.8, 0.9], tempo)),
-                          ),
-                        ]
-                      : [
-                          action(voice, () => setVoice(cycle(speakers, voice))),
-                        ]),
-                    action("Vol " + volume + "%", () =>
-                      setVolume(cycle([20, 40, 60, 80, 100], volume)),
-                    ),
-                    action("Output " + (output ?? "default"), () =>
-                      configure("output"),
-                    ),
-                  ]
-                : []),
-              ...(engine === "System" && process.platform === "win32"
-                ? [
-                    action("Rate " + rate, () =>
-                      speed(cycle([0, 1, 2, 3, -2, -1], rate)),
-                    ),
-                  ]
-                : []),
-              ...(native
-                ? [action("Mic " + (mic ?? "default"), () => configure("mic"))]
-                : []),
-            ]
-          : []),
-        ...(limited
-          ? [
-              action(
-                "Usage",
-                () => void e.run("/usage").catch((err) => note(failure(err))),
-              ),
-              action(
-                "Switch to Ollama",
-                () =>
-                  void e
-                    .run("/ollama")
-                    .then(() => {
-                      limit(false);
-                      note("Ollama selected");
-                    })
-                    .catch((err) => note(failure(err))),
-              ),
-            ]
-          : []),
-        action("Return", back),
-      ];
-  const index = Math.min(active, controls.length - 1);
+  async function warm() {
+    const ac = start();
+    status("Warming " + engine);
+    try {
+      const turn = runtime.begin(
+        "warm",
+        {
+          backend: engine === "Qwen" ? "Qwen" : "Kokoro",
+          voice: engine === "Qwen" ? voice : cpuVoice,
+        },
+        () => {},
+      );
+      job.current = turn;
+      await turn.done;
+      if (!ac.signal.aborted) {
+        status("Ready");
+        note("Voice loaded · no microphone or speaker opened");
+      }
+    } catch (err) {
+      if (!ac.signal.aborted) {
+        status("Unavailable");
+        note(failure(err));
+      }
+    } finally {
+      if (pending.current === ac) reset();
+    }
+  }
   const w = Math.max(24, columns - 6),
     h = Math.max(2, rows - 13);
-  const lines = formatContent(
-    text ||
-      (!question
-        ? "Choose a mode with Tab and Enter. Your current course and recent conversation provide context."
-        : ""),
-    w,
-  ).lines;
+  const { lines, formulas } = useMemo(
+    () =>
+      formatContent(
+        text ||
+          (!question
+            ? "Choose a mode with Tab and Enter. Your current course and recent conversation provide context."
+            : ""),
+        w,
+      ),
+    [text, question, w],
+  );
+  const offer = useMemo(() => suggested(text), [text]);
+  const controls: Action[] =
+    busy && state.startsWith("Warming")
+      ? [action("Stop", cancel)]
+      : busy
+        ? [
+            ...(recording
+              ? [action("Finish recording", () => finish.current?.())]
+              : [
+                  ...((engine === "Qwen" || engine === "Kokoro") && !mutedSpeech
+                    ? [
+                        action(pause ? "Resume" : "Pause", () => {
+                          if (job.current) {
+                            if (pause) job.current.resume();
+                            else job.current.pause();
+                            paused(!pause);
+                          }
+                        }),
+                      ]
+                    : []),
+                  ...(canListen
+                    ? [action("Interrupt & record", () => void listen())]
+                    : []),
+                ]),
+            action("Stop", cancel),
+          ]
+        : [
+            ...(canListen ? [action("Record", () => void listen())] : []),
+            ...(!onAnswer
+              ? [
+                  action(mode, () =>
+                    setMode(cycle(Object.keys(modes) as Mode[], mode)),
+                  ),
+                  action(engine, () => {
+                    runtime.close();
+                    select(
+                      cycle(
+                        native
+                          ? ["Qwen", "Kokoro", "System", "Text"]
+                          : ["System", "Text"],
+                        engine,
+                      ),
+                    );
+                  }),
+                  ...(engine === "Qwen" || engine === "Kokoro"
+                    ? [
+                        ...(engine === "Kokoro"
+                          ? [
+                              action(cpuVoice, () =>
+                                setCPU(cycle(cpuVoices, cpuVoice)),
+                              ),
+                              action(tempo + "×", () =>
+                                setTempo(cycle([1, 1.1, 1.2, 0.8, 0.9], tempo)),
+                              ),
+                            ]
+                          : [
+                              action(voice, () =>
+                                setVoice(cycle(speakers, voice)),
+                              ),
+                            ]),
+                        action("Warm voice", () => void warm()),
+                        action("Vol " + volume + "%", () =>
+                          setVolume(cycle([20, 40, 60, 80, 100], volume)),
+                        ),
+                        action("Output " + (output ?? "default"), () =>
+                          configure("output"),
+                        ),
+                      ]
+                    : []),
+                  ...(engine === "System" && process.platform === "win32"
+                    ? [
+                        action("Rate " + rate, () =>
+                          speed(cycle([0, 1, 2, 3, -2, -1], rate)),
+                        ),
+                      ]
+                    : []),
+                  ...(native
+                    ? [
+                        action("Mic " + (mic ?? "default"), () =>
+                          configure("mic"),
+                        ),
+                      ]
+                    : []),
+                ]
+              : []),
+            ...(limited
+              ? [
+                  action(
+                    "Usage",
+                    () =>
+                      void e.run("/usage").catch((err) => note(failure(err))),
+                  ),
+                  action(
+                    "Switch to Ollama",
+                    () =>
+                      void e
+                        .run("/ollama")
+                        .then(() => {
+                          limit(false);
+                          note("Ollama selected");
+                        })
+                        .catch((err) => note(failure(err))),
+                  ),
+                ]
+              : []),
+            ...(offer &&
+            ["simulation", "math", "python"].includes(offer.parameters.type)
+              ? [
+                  action(
+                    "Open " + offer.parameters.type,
+                    () =>
+                      void e
+                        .run(command(offer))
+                        .then(note)
+                        .catch((err) => note(failure(err))),
+                  ),
+                ]
+              : []),
+            ...formulas.map((tex, i) =>
+              action(
+                "KaTeX " + (i + 1),
+                () =>
+                  void import("./lab.js")
+                    .then((m) => m.lab(tex))
+                    .catch((err) => note(failure(err))),
+              ),
+            ),
+            action("Return", back),
+          ];
+  const index = Math.min(active, controls.length - 1);
   const max = Math.max(0, lines.length - h),
     top = busy && !recording ? max : Math.min(offset, max);
-  const chars = Array.from(input),
+  const chars = Array.from(
+      new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input),
+      (s) => s.segment,
+    ),
     caret = Math.max(0, chars.length - position);
   let begin = caret,
     room = w - 6;
   while (begin > 0 && (room -= width(chars[begin - 1])) >= 0) begin--;
-  const from = Math.max(0, index - 1);
+  const from =
+    index > 0 &&
+    width(controls[index - 1].label) + width(controls[index].label) + 5 < w
+      ? index - 1
+      : index;
   const items = controls.slice(from);
-  const barRow = 5 + h + 5;
+  const barRow = h + 10;
+  const tiny = rows < 15 || columns < 38;
   useInput((s, k) => {
+    if (tiny && !k.escape && !(k.ctrl && s === "c")) return;
     const mouse = s.match(/\[<(\d+);(\d+);(\d+)(M|m)/);
     if (mouse) {
       if (mouse[1] === "0" && mouse[4] === "M" && Number(mouse[3]) === barRow) {
@@ -434,12 +517,20 @@ export function LiveTutor({
       exit();
       return;
     }
+    if (k.escape && state.startsWith("Warming")) {
+      cancel();
+      return;
+    }
     if (k.escape) {
       if (busy) cancel();
       else if (input || device) {
         type("");
         move(0);
         configure(null);
+        if (state === "Review transcript") {
+          status("Ready");
+          note("Transcript discarded.");
+        }
       } else back();
       return;
     }
@@ -501,6 +592,12 @@ export function LiveTutor({
       type(chars.join(""));
     }
   });
+  if (tiny)
+    return (
+      <Text>
+        {recording ? "MIC · Esc stops" : "Resize to 38 × 15 · Esc back"}
+      </Text>
+    );
   return (
     <Box
       flexDirection="column"
@@ -510,7 +607,7 @@ export function LiveTutor({
       paddingX={2}
     >
       <Text bold color={fg} wrap="truncate">
-        LIVE TUTOR {onAnswer ? "Assessment · Enter saves answer" : mode} /{" "}
+        LIVE TUTOR / {onAnswer ? "Assessment · Enter saves answer" : mode} /{" "}
         {safe(e.name)}
       </Text>
       <Text color={muted} wrap="truncate">
@@ -574,8 +671,9 @@ export function LiveTutor({
           </Text>
         ))}
       </Text>
+      <Text color={muted}>{"─".repeat(w)}</Text>
       <Text color={muted} wrap="truncate">
-        Tab Controls Enter Select / Send Esc Stop / Back PgUp/Dn Read
+        Tab Controls · Enter Select / Send · Esc Stop / Back · PgUp/Dn Read
       </Text>
     </Box>
   );

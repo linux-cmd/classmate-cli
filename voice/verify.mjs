@@ -4,20 +4,26 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { execFileSync } from "node:child_process";
 assert.ok(available(), "Run npm run setup:voice -- --download");
 const runtime = new VoiceRuntime(true);
-const gpu = () =>
-  Number(
-    execFileSync(
-      "nvidia-smi",
-      ["--query-gpu=memory.used", "--format=csv,noheader,nounits"],
-      { encoding: "utf8" },
-    )
-      .trim()
-      .split("\n")[0],
-  );
+const gpu = () => {
+  try {
+    return Number(
+      execFileSync(
+        "nvidia-smi",
+        ["--query-gpu=memory.used", "--format=csv,noheader,nounits"],
+        { encoding: "utf8" },
+      )
+        .trim()
+        .split("\n")[0],
+    );
+  } catch {
+    return "unavailable";
+  }
+};
 const profile = process.argv.includes("--cpu")
   ? { backend: "Kokoro", voice: "af_heart" }
   : { backend: "Qwen", voice: "ryan" };
 const baseline = gpu();
+execFileSync(process.platform==="win32"?".voice/Scripts/python.exe":".voice/bin/python",["voice/test_playback.py"],{stdio:"inherit"});
 try {
   for (const loopback of [false, true]) {
     const t = performance.now();
@@ -88,6 +94,7 @@ try {
       assert.ok(heard);
     }
   }
+  await runtime.begin("warm",profile,()=>{}).done;
   let cancelAt = 0,
     late = 0;
   const turn = runtime.begin("talk", profile, (e) => {

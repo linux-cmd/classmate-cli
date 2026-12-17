@@ -142,6 +142,7 @@ function fixture(t, ask) {
       });
       const turn = {
         kind,
+        opts,
         notify,
         parts: [],
         done,
@@ -225,4 +226,46 @@ test("Mock cancel drops late transcription and generation events", async (t) => 
   await wait(550);
   assert.doesNotMatch(frame(), /stale/);
   assert.match(frame(), /Interrupted/);
+});
+
+test("Mock GPU error leaves complete text and Kokoro can be explicitly selected", async (t) => {
+  const { turns, key, frame, engine } = fixture(t, async (p, signal, delta) => {
+    await wait(200);
+    delta("One complete teaching response. ");
+    return "One complete teaching response. ";
+  });
+  await wait(100);
+  await key("Momentum");
+  await key("\r");
+  turns[0].stop();
+  await wait(300);
+  assert.match(frame(), /Speech unavailable/);
+  assert.match(frame(), /One complete teaching/);
+  assert.equal(engine.db.list("chat").length, 1);
+  await key("\t");
+  await key("\t");
+  await key("\r");
+  assert.match(frame(), /Kokoro/);
+  await key("Review");
+  await key("\r");
+  assert.equal(turns[1].opts.backend, "Kokoro");
+  await wait(220);
+});
+test("Mock provider disconnect stops narration and preserves the incomplete turn", async (t) => {
+  const { turns, key, frame, engine } = fixture(t, async (p, signal, delta) => {
+    delta("Momentum is mass times velocity. ");
+    throw Object.assign(Error("provider"), { status: 429 });
+  });
+  await wait(100);
+  await key("Momentum");
+  await key("\r");
+  await assert.rejects(turns[0].done, /Cancelled/);
+  assert.match(frame(), /Usage limit/);
+  assert.equal(engine.name, "Offline");
+  assert.ok(JSON.parse(engine.db.list("chat")[0].meta).interrupted);
+});
+test("Fractions, inequalities and unsafe control characters retain meaning", () => {
+  assert.equal(unicodeMath("\\frac{1}{2x}"), "1/(2x)");
+  assert.match(speakable("$x < 4$"), /less than/);
+  assert.doesNotMatch(speakable("start\x1b[2Jend"), /\x1b/);
 });
