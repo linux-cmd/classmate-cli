@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1-preview.2 · Speaker playback hotfix
+
+- Negotiate output formats, stream 24 kHz PCM through a per-turn resampler, duplicate mono for stereo and scale in floating point before clipping.
+- Added named endpoint selection, local preferences, Test Speaker, device diagnostics and separate synthesis, buffering and playback states.
+- Fixed keyboard navigation, draft editing, palette focus and scrolling during speech. Existing speech installs need the updated setup command.
+
 ## 0.3.1-preview.1 · Live Tutor & Stabilization
 
 - Added contextual tutoring, local Qwen and Kokoro speech, reviewed Whisper dictation and a Voicebox export action.

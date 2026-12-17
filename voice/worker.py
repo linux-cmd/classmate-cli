@@ -10,6 +10,7 @@ import time
 wire = os.fdopen(os.dup(1), "w", encoding="utf-8")
 os.dup2(2, 1)
 from playback import Playback
+from output import Output, DeviceError, devices, resolve, chime
 from assets import root, talker, codec, qwen, kokoro, whisper, valid
 import numpy as np
 import psutil
@@ -118,7 +119,7 @@ class Turn:
             if self.options.get("loopback"):
                 self.audio.append(a)
         else:
-            self.stream.write((a * self.options["volume"] / 100).astype("<i2").tobytes())
+            self.stream.write(a)
         if count % 4800 < len(a):
             self.level(a.astype("float32") / 32768)
 
@@ -126,7 +127,33 @@ class Turn:
         if a.size:
             send(self.id, "level", level=min(100, int(300*np.sqrt(np.mean(a*a)))))
 
+    def prepare(self):
+        if not memory:
+            import sounddevice as sd
+            self.stream = Output(sd, self.options, self.cancel,
+                                 lambda event, text: send(self.id, event, text=text))
+        self.playback = Playback(self.output, self.cancel, self.resume)
+
+    def drain(self):
+        success = False
+        try:
+            self.playback.drain()
+            success = True
+        finally:
+            if self.stream:
+                self.stream.close(success)
+            self.playback = None
+
+    def test_speaker(self):
+        self.prepare()
+        try:
+            self.begin = start()
+            self.put(chime().tobytes())
+        finally:
+            self.drain()
+
     def talk(self):
+        send(self.id, "loading")
         from stream2sentence import generate_sentences
         global cpu
         if self.options.get("backend") == "Kokoro":
@@ -156,17 +183,7 @@ class Turn:
             if engine is cpu:
                 cpu.create("Ready.",voice=self.options["voice"])
             return
-        if not memory:
-            try:
-                import sounddevice as sd
-                self.stream = sd.RawOutputStream(device=self.options.get("device"), samplerate=24000,
-                                                 channels=1, dtype="int16", latency="low")
-                self.stream.start()
-            except Exception:
-                if self.stream:
-                    self.stream.close()
-                raise RuntimeError("device")
-        self.playback = Playback(self.output, self.cancel, self.resume)
+        self.prepare()
         engine.queue = self
         try:
             for phrase in generate_sentences(self.text(), tokenizer="rule-based", context_size=3,
@@ -198,15 +215,7 @@ class Turn:
                      ram=psutil.Process().memory_info().rss//1048576)
         finally:
             engine.queue = queue.Queue()
-            try:
-                self.playback.drain()
-            finally:
-                if self.stream:
-                    try:
-                        self.stream.abort() if self.cancel.is_set() else self.stream.stop()
-                    finally:
-                        self.stream.close()
-            self.playback = None
+            self.drain()
         if self.audio and not self.cancel.is_set():
             data = np.concatenate(self.audio).astype("float32") / 32768
             data = np.interp(np.arange(0, len(data), 1.5), np.arange(len(data)), data).astype("float32")
@@ -234,7 +243,7 @@ class Turn:
 
         chunks = []
         voiced = False
-        with sd.InputStream(device=self.options.get("device"), channels=1, samplerate=16000,
+        with sd.InputStream(device=resolve(sd, self.options, "input"), channels=1, samplerate=16000,
                             blocksize=1600, dtype="float32", callback=callback):
             send(self.id, "listening")
             until = start()+40
@@ -278,13 +287,25 @@ def worker():
         try:
             turn.started,turn.cpu = start(),time.process_time()
             if not turn.cancel.is_set():
-                if turn.kind in ("talk","warm"):
+                if turn.kind == "devices":
+                    if not memory:
+                        import sounddevice as sd
+                        for item in devices(sd, turn.options["direction"])[:256]:
+                            if turn.cancel.is_set():
+                                break
+                            send(turn.id, "device", **item)
+                elif turn.kind == "test":
+                    turn.test_speaker()
+                elif turn.kind in ("talk","warm"):
                     turn.talk()
                 else:
                     turn.listen()
         except Exception as exc:
             if not turn.cancel.is_set():
                 reason = str(exc)
+                if isinstance(exc, DeviceError) or isinstance(exc.__cause__, DeviceError):
+                    send(turn.id, "error", text="device", detail=reason[:900])
+                    continue
                 if reason not in ("assets","speaker","gpu","silence","limit","synthesis","device"):
                     reason = "device" if turn.kind=="listen" else "runtime"
                 send(turn.id,"error",text=reason)
@@ -302,14 +323,18 @@ def dispatch(msg):
     op = msg["op"]
     if type(i) is not int or i<1:
         return
-    if op in ("talk","listen","warm"):
+    if op in ("talk","listen","warm","devices","test"):
+        if op=="devices" and msg.get("direction") not in ("output","input"):
+            raise ValueError()
+        if not isinstance(msg.get("label",""),str) or len(msg.get("label",""))>240:
+            raise ValueError()
         if current and i <= current.id:
             return
         if current and not current.ended:
             current.stop()
         if msg.get("device") is not None and (type(msg["device"]) is not int or msg["device"]<0):
             raise ValueError()
-        if op in ("talk","warm") and (not 0.7<=msg["speed"]<=1.4 or not isinstance(msg["voice"],str) or len(msg["voice"])>40 or not 0<=msg["volume"]<=100):
+        if op in ("talk","warm","test") and (not 0.7<=msg["speed"]<=1.4 or not isinstance(msg["voice"],str) or len(msg["voice"])>40 or not 0<=msg["volume"]<=100):
             raise ValueError()
         current = Turn(msg)
         jobs.put_nowait(current)

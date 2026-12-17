@@ -269,3 +269,56 @@ test("Fractions, inequalities and unsafe control characters retain meaning", () 
   assert.match(speakable("$x < 4$"), /less than/);
   assert.doesNotMatch(speakable("start\x1b[2Jend"), /\x1b/);
 });
+
+test("Arrow keys, device filter and Test Speaker preserve a draft and save the selected endpoint", async (t) => {
+  const { turns, key, frame, engine } = fixture(t, () => {
+    throw Error("unexpected provider");
+  });
+  await wait(90);
+  for (let i = 0; i < 6; i++) await key("\x1b[C");
+  assert.match(frame(), /Output default/);
+  await key("\r");
+  assert.equal(turns[0].kind, "devices");
+  turns[0].notify({
+    event: "device",
+    device: 36,
+    label: "Headphones · Windows WASAPI",
+    rate: 48000,
+    channels: 2,
+  });
+  turns[0].end();
+  await wait(100);
+  await key("wasapi");
+  assert.match(frame(), /Headphones.*48000/);
+  await key("\r");
+  assert.equal(JSON.parse(engine.db.pref("speechOutput")).device, 36);
+  await key("\r");
+  assert.equal(turns[1].kind, "test");
+  assert.equal(turns[1].opts.device, 36);
+  turns[1].notify({ event: "playing", text: "48000 Hz" });
+  await wait(90);
+  assert.match(frame(), /Playing test/);
+  turns[1].notify({ event: "played", text: "28800 frames" });
+  turns[1].end();
+  await wait(100);
+  assert.match(frame(), /28800 frames/);
+  await key("Draft");
+  await key("\x1b[Z");
+  await key("\r");
+  assert.equal(turns[2].kind, "devices");
+  turns[2].end();
+  await wait(90);
+  await key("\x1b");
+  assert.match(frame(), /Draft/);
+  assert.ok(!turns.some((t) => t.kind === "listen"));
+});
+test("Home, End, forward Delete and Backspace edit without jumping controls", async (t) => {
+  const { key, engine } = fixture(
+    t,
+    async () => "A complete tutoring response.",
+  );
+  await wait(90);
+  for (const s of ["xStudy!", "\x1b[H", "\x1b[3~", "\x1b[F", "\x7f", "\r"])
+    await key(s);
+  assert.equal(engine.db.list("chat")[0].title, "Study");
+});

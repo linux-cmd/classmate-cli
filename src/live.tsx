@@ -17,6 +17,7 @@ import { speech } from "./materials.js";
 import { capture } from "./voice.js";
 import { stopLabs } from "./studio.js";
 import width from "string-width";
+import wrap from "wrap-ansi";
 import { meta } from "./learn.js";
 
 type Props = {
@@ -29,6 +30,30 @@ type Props = {
   fg: string;
   muted: string;
 };
+type Endpoint = {
+  device: number | null;
+  label: string;
+  rate?: number;
+  channels?: number;
+};
+const system: Endpoint = { device: null, label: "" };
+function saved(raw: string): Endpoint {
+  try {
+    const d = JSON.parse(raw);
+    if (
+      Number.isInteger(d.device) &&
+      d.device >= 0 &&
+      typeof d.label === "string" &&
+      d.label.length <= 240
+    )
+      return { device: d.device, label: d.label };
+  } catch {}
+  return system;
+}
+const displayDevice = (d: Endpoint) =>
+  d.device === null
+    ? "System default"
+    : "#" + d.device + " " + safe(d.label).replace(/\s+/g, " ");
 type Job = ReturnType<VoiceRuntime["begin"]>;
 type Action = { label: string; go: () => void };
 export function LiveTutor({
@@ -51,7 +76,12 @@ export function LiveTutor({
   const [cpuVoice, setCPU] = useState(cpuVoices[0]),
     [tempo, setTempo] = useState(1);
   const [voice, setVoice] = useState(speakers[0]);
-  const [volume, setVolume] = useState(80);
+  const [volume, setVolume] = useState(
+    () =>
+      [20, 40, 60, 80, 100].find(
+        (v) => String(v) === db.pref("speechVolume"),
+      ) ?? 80,
+  );
   const [previous] = useState(() =>
     onAnswer
       ? undefined
@@ -76,8 +106,14 @@ export function LiveTutor({
     [offset, scroll] = useState(0);
   const [rate, speed] = useState(0),
     [device, configure] = useState<"mic" | "output" | null>(null);
-  const [mic, setMic] = useState<number | null>(null),
-    [output, setOutput] = useState<number | null>(null);
+  const [mic, setMic] = useState(() => saved(db.pref("speechMic"))),
+    [output, setOutput] = useState(() => saved(db.pref("speechOutput")));
+  const [choices, list] = useState<Endpoint[]>([]),
+    [choice, point] = useState(0);
+  const [query, filter] = useState(""),
+    [detail, report] = useState("");
+  const [manual, selectControl] = useState(false);
+  const [follow, track] = useState(true);
   const pending = useRef<AbortController | null>(null),
     job = useRef<Job | null>(null),
     finish = useRef<(() => void) | null>(null);
@@ -129,6 +165,9 @@ export function LiveTutor({
     pending.current = ac;
     setBusy(true);
     focus(0);
+    selectControl(false);
+    scroll(0);
+    report("");
     note("");
     measure(0);
     disable(false);
@@ -143,14 +182,18 @@ export function LiveTutor({
     try {
       let result = "";
       if (native) {
-        const turn = runtime.begin("listen", { device: mic }, (ev) => {
-          if (ac.signal.aborted) return;
-          if (ev.event === "level") meter(ev.level ?? 0);
-          if (ev.event === "partial") preview(ev.text ?? "");
-          if (ev.event === "listening") status("Listening");
-          if (ev.event === "transcribing") status("Transcribing");
-          if (ev.event === "final") result = ev.text ?? "";
-        });
+        const turn = runtime.begin(
+          "listen",
+          { device: mic.device, label: mic.label },
+          (ev) => {
+            if (ac.signal.aborted) return;
+            if (ev.event === "level") meter(ev.level ?? 0);
+            if (ev.event === "partial") preview(ev.text ?? "");
+            if (ev.event === "listening") status("Listening");
+            if (ev.event === "transcribing") status("Transcribing");
+            if (ev.event === "final") result = ev.text ?? "";
+          },
+        );
         job.current = turn;
         finish.current = turn.end;
         await turn.done;
@@ -188,6 +231,7 @@ export function LiveTutor({
     scroll(0);
     setText("");
     ask(value);
+    track(true);
     status("Thinking");
     limit(false);
     let raw = "",
@@ -205,16 +249,31 @@ export function LiveTutor({
       meter(0);
       status("Text only");
       note(failure(err));
+      report(failure(err));
+      track(false);
+      scroll(0);
       job.current?.stop();
     }
     function event(ev: VoiceEvent) {
       if (!isCurrent() || failed) return;
-      if (ev.event === "ready") note("Voice ready · Esc stops");
+      if (ev.event === "loading") status("Loading model");
+      if (ev.event === "ready") status("Voice ready");
+      if (ev.event === "configured") note(ev.text ?? "");
+      if (ev.event === "fragment") status("Synthesizing");
+      if (ev.event === "playing") {
+        sound(true);
+        status("Playing");
+        note(ev.text ?? "");
+      }
+      if (ev.event === "played") {
+        sound(false);
+        status("Playback complete");
+        note(ev.text ?? "");
+      }
       if (ev.event === "audio") {
         audio = true;
         measure(Date.now() - t);
-        sound(true);
-        status("Speaking");
+        status("Buffering");
       }
       if (ev.event === "level") meter(ev.level ?? 0);
     }
@@ -228,7 +287,8 @@ export function LiveTutor({
               voice: engine === "Kokoro" ? cpuVoice : voice,
               speed: tempo,
               volume,
-              device: output,
+              device: output.device,
+              label: output.label,
             },
             event,
           );
@@ -277,12 +337,12 @@ export function LiveTutor({
       setText(answer);
       speak(answer.startsWith(raw) ? answer.slice(raw.length) : "", true);
       job.current?.end();
-      if (!audio && !failed && engine !== "Text") status("Synthesizing");
+      if (!audio && !failed && engine === "System") status("Synthesizing");
       await queue;
       if (isCurrent()) {
         status(failed ? "Speech unavailable" : "Ready");
         scroll(0);
-        if (!failed)
+        if (!failed && !audio)
           note(
             "Follow up by typing or recording. Informal feedback earns no XP.",
           );
@@ -299,6 +359,91 @@ export function LiveTutor({
       }
     } finally {
       if (pending.current === ac) reset();
+    }
+  }
+  async function picker(kind: "mic" | "output") {
+    const ac = start(),
+      items: Endpoint[] = [system];
+    status("Finding devices");
+    try {
+      const turn = runtime.begin(
+        "devices",
+        { direction: kind === "mic" ? "input" : "output" },
+        (ev) => {
+          if (ev.event === "device" && ev.label && ev.device != null)
+            items.push({
+              device: ev.device,
+              label: ev.label,
+              rate: ev.rate,
+              channels: ev.channels,
+            });
+        },
+      );
+      await turn.done;
+      if (ac.signal.aborted) return;
+      const d = kind === "mic" ? mic : output;
+      list(items);
+      filter("");
+      point(
+        Math.max(
+          0,
+          items.findIndex((x) => x.label === d.label && x.device === d.device),
+        ),
+      );
+      configure(kind);
+      status("Choose " + kind);
+    } catch (err) {
+      if (!ac.signal.aborted) {
+        status("Discovery failed");
+        report(failure(err));
+      }
+    } finally {
+      if (pending.current === ac) reset();
+    }
+  }
+  async function testSpeaker() {
+    const ac = start();
+    scroll(0);
+    status("Testing speaker");
+    try {
+      const turn = runtime.begin(
+        "test",
+        { device: output.device, label: output.label, volume },
+        (ev) => {
+          if (ac.signal.aborted) return;
+          if (ev.event === "audio") status("Buffering test");
+          if (ev.event === "playing") {
+            status("Playing test");
+            sound(true);
+          }
+          if (ev.event === "level") meter(ev.level ?? 0);
+          if (ev.text) note(ev.text);
+          if (ev.event === "played") report(ev.text ?? "");
+        },
+      );
+      job.current = turn;
+      await turn.done;
+      if (!ac.signal.aborted) {
+        status("Test sent");
+        note("Two notes sent · Check that you heard both.");
+      }
+    } catch (err) {
+      if (!ac.signal.aborted) {
+        status("Speaker error");
+        report(failure(err));
+        note("Choose Output or run npm run doctor:voice -- --devices");
+      }
+    } finally {
+      if (pending.current === ac) {
+        reset();
+        focus(
+          Math.max(
+            0,
+            controls.findIndex((c) => c.label === "Test Speaker"),
+          ),
+        );
+        selectControl(true);
+      }
     }
   }
   const action = (label: string, go: () => void) => ({ label, go });
@@ -347,7 +492,11 @@ export function LiveTutor({
   );
   const offer = useMemo(() => suggested(text), [text]);
   const controls: Action[] =
-    busy && state.startsWith("Warming")
+    busy &&
+    (state.startsWith("Warming") ||
+      /^(Testing speaker|Buffering test|Playing test|Finding devices)$/.test(
+        state,
+      ))
       ? [action("Stop", cancel)]
       : busy
         ? [
@@ -406,12 +555,16 @@ export function LiveTutor({
                               ),
                             ]),
                         action("Warm voice", () => void warm()),
-                        action("Vol " + volume + "%", () =>
-                          setVolume(cycle([20, 40, 60, 80, 100], volume)),
+                        action("Vol " + volume + "%", () => {
+                          const v = cycle([20, 40, 60, 80, 100], volume);
+                          db.set("speechVolume", String(v));
+                          setVolume(v);
+                        }),
+                        action(
+                          "Output " + (output.device ?? "default"),
+                          () => void picker("output"),
                         ),
-                        action("Output " + (output ?? "default"), () =>
-                          configure("output"),
-                        ),
+                        action("Test Speaker", () => void testSpeaker()),
                       ]
                     : []),
                   ...(engine === "System" && process.platform === "win32"
@@ -423,8 +576,9 @@ export function LiveTutor({
                     : []),
                   ...(native
                     ? [
-                        action("Mic " + (mic ?? "default"), () =>
-                          configure("mic"),
+                        action(
+                          "Mic " + (mic.device ?? "default"),
+                          () => void picker("mic"),
                         ),
                       ]
                     : []),
@@ -474,9 +628,16 @@ export function LiveTutor({
             ),
             action("Return", back),
           ];
+  const matches = choices.filter((d) =>
+    displayDevice(d).toLowerCase().includes(query.toLowerCase()),
+  );
+  const base = Math.max(0, choice - h + 1);
   const index = Math.min(active, controls.length - 1);
-  const max = Math.max(0, lines.length - h),
-    top = busy && !recording ? max : Math.min(offset, max);
+  const visible = detail
+    ? [...wrap(safe(detail), w, { hard: true }).split("\n"), "", ...lines]
+    : lines;
+  const max = Math.max(0, visible.length - h),
+    top = busy && follow && !recording ? max : Math.min(offset, max);
   const chars = Array.from(
       new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(input),
       (s) => s.segment,
@@ -493,10 +654,41 @@ export function LiveTutor({
   const items = controls.slice(from);
   const barRow = h + 10;
   const tiny = rows < 15 || columns < 38;
+  function choose(i: number) {
+    const d = matches[i];
+    if (!d) return;
+    db.set(device === "mic" ? "speechMic" : "speechOutput", JSON.stringify(d));
+    if (device === "mic") setMic(d);
+    else setOutput(d);
+    configure(null);
+    status("Ready");
+    note(displayDevice(d));
+    focus(
+      Math.max(
+        0,
+        controls.findIndex((c) =>
+          device === "mic"
+            ? c.label.startsWith("Mic ")
+            : c.label === "Test Speaker",
+        ),
+      ),
+    );
+    selectControl(true);
+  }
   useInput((s, k) => {
     if (tiny && !k.escape && !(k.ctrl && s === "c")) return;
     const mouse = s.match(/\[<(\d+);(\d+);(\d+)(M|m)/);
     if (mouse) {
+      if (device) {
+        if (
+          mouse[1] === "0" &&
+          mouse[4] === "M" &&
+          +mouse[3] >= 6 &&
+          +mouse[3] < 6 + h
+        )
+          choose(base + Number(mouse[3]) - 6);
+        return;
+      }
       if (mouse[1] === "0" && mouse[4] === "M" && Number(mouse[3]) === barRow) {
         let x = 3;
         for (const c of items) {
@@ -517,13 +709,48 @@ export function LiveTutor({
       exit();
       return;
     }
+    if (device) {
+      if (k.escape) {
+        configure(null);
+        status("Ready");
+        return;
+      }
+      if (k.return) {
+        choose(choice);
+        return;
+      }
+      if (k.home || k.end) {
+        point(k.home ? 0 : Math.max(0, matches.length - 1));
+        return;
+      }
+      if (k.upArrow || k.downArrow || k.tab || k.pageDown || k.pageUp) {
+        const step =
+          (k.pageUp || k.pageDown ? h : 1) *
+          (k.upArrow || k.shift || k.pageUp ? -1 : 1);
+        const n = matches.length;
+        if (n)
+          point(
+            k.pageUp || k.pageDown
+              ? Math.max(0, Math.min(n - 1, choice + step))
+              : (choice + step + n) % n,
+          );
+        return;
+      }
+      if (k.backspace || k.delete) filter(query.slice(0, -1));
+      else if (k.ctrl && s === "u") filter("");
+      else if (!k.ctrl && !k.meta && !k.leftArrow && !k.rightArrow)
+        filter((query + safe(s)).slice(0, 80));
+      point(0);
+      return;
+    }
     if (k.escape && state.startsWith("Warming")) {
       cancel();
       return;
     }
     if (k.escape) {
       if (busy) cancel();
-      else if (input || device) {
+      else if (input && manual) selectControl(false);
+      else if (input) {
         type("");
         move(0);
         configure(null);
@@ -539,30 +766,27 @@ export function LiveTutor({
       return;
     }
     if (k.pageDown || k.pageUp) {
+      track(k.pageDown && top + h >= max);
       scroll(Math.min(max, Math.max(0, top + (k.pageDown ? h : -h))));
       return;
     }
-    if (k.tab || k.upArrow || k.downArrow) {
+    if (
+      k.tab ||
+      k.upArrow ||
+      k.downArrow ||
+      (!input && (k.leftArrow || k.rightArrow))
+    ) {
+      selectControl(true);
       focus(
-        (index + (k.shift || k.upArrow ? -1 : 1) + controls.length) %
+        (index +
+          (k.shift || k.upArrow || k.leftArrow ? -1 : 1) +
+          controls.length) %
           controls.length,
       );
       return;
     }
     if (k.return) {
-      if (device) {
-        const id = input.trim() === "" ? null : Number(input);
-        if (id !== null && (!Number.isInteger(id) || id < 0 || id > 9999)) {
-          note("Use an integer device ID");
-          return;
-        }
-        (device === "mic" ? setMic : setOutput)(id);
-        configure(null);
-        type("");
-        move(0);
-        return;
-      }
-      if (input.trim() && !recording) {
+      if (input.trim() && !recording && !manual) {
         if (onAnswer) onAnswer(input.trim());
         else void submit(input.trim());
         return;
@@ -571,13 +795,20 @@ export function LiveTutor({
       return;
     }
     if (recording) return;
-    if (k.leftArrow) move(Math.min(chars.length, position + 1));
+    selectControl(false);
+    if (k.home) move(chars.length);
+    else if (k.end) move(0);
+    else if (k.leftArrow) move(Math.min(chars.length, position + 1));
     else if (k.rightArrow) move(Math.max(0, position - 1));
     else if (k.ctrl && s === "u") {
       type("");
       move(0);
     } else if (k.backspace || k.delete) {
-      if (caret > 0) {
+      if (k.delete && position > 0) {
+        chars.splice(caret, 1);
+        move(position - 1);
+        type(chars.join(""));
+      } else if (k.backspace && caret > 0) {
         chars.splice(caret - 1, 1);
         type(chars.join(""));
       }
@@ -643,37 +874,72 @@ export function LiveTutor({
         )}
       </Text>
       <Box flexDirection="column" height={h} overflow="hidden">
-        {lines.slice(top, top + h).map((s, i) => (
-          <Text key={i} wrap="truncate" color={fg}>
-            {s || " "}
-          </Text>
-        ))}
+        {device ? (
+          matches.length ? (
+            matches.slice(base, base + h).map((d, i) => (
+              <Text
+                key={d.device ?? "default"}
+                color={fg}
+                inverse={base + i === choice}
+                wrap="truncate"
+              >
+                {displayDevice(d)}
+                {d.rate ? " · " + d.rate + " Hz / " + d.channels + "ch" : ""}
+              </Text>
+            ))
+          ) : (
+            <Text color={fg}>No matching devices</Text>
+          )
+        ) : (
+          <>
+            {visible.slice(top, top + h).map((s, i) => (
+              <Text key={i} wrap="truncate" color={fg}>
+                {s || " "}
+              </Text>
+            ))}
+          </>
+        )}
       </Box>
       <Text color={muted} wrap="truncate">
         {device
-          ? "Enter " +
-            device +
-            " device ID from doctor:voice -- --devices, blank resets"
-          : safe(message) || "Esc stops · type a new question to interrupt"}
+          ? "Filter by name or ID · ↑ ↓ Choose · Enter Save · Esc Cancel"
+          : controls[index].label.startsWith("Output ") ||
+              controls[index].label === "Test Speaker"
+            ? displayDevice(output)
+            : controls[index].label.startsWith("Mic ")
+              ? displayDevice(mic)
+              : safe(message) || "Esc stops · type a new question to interrupt"}
       </Text>
       <Box borderStyle="round" borderColor={muted} paddingX={1}>
         <Text wrap="truncate" color={fg}>
-          › {chars.slice(begin, caret).join("")}
-          <Text inverse>{chars[caret] ?? " "}</Text>
-          {chars.slice(caret + 1).join("")}
+          {device ? (
+            "Find " + device + " › " + query
+          ) : (
+            <>
+              › {chars.slice(begin, caret).join("")}
+              <Text inverse>{chars[caret] ?? " "}</Text>
+              {chars.slice(caret + 1).join("")}
+            </>
+          )}
         </Text>
       </Box>
       <Text color={fg} wrap="truncate">
-        {items.map((c, i) => (
-          <Text key={c.label} inverse={from + i === index}>
-            {" "}
-            {c.label}{" "}
-          </Text>
-        ))}
+        {device
+          ? matches.length + " devices"
+          : items.map((c, i) => (
+              <Text
+                key={c.label}
+                inverse={from + i === index && (!input || manual)}
+              >
+                {" "}
+                {c.label}{" "}
+              </Text>
+            ))}
       </Text>
       <Text color={muted}>{"─".repeat(w)}</Text>
       <Text color={muted} wrap="truncate">
-        Tab Controls · Enter Select / Send · Esc Stop / Back · PgUp/Dn Read
+        ← → / Tab Controls · Enter Select / Send · Esc Stop / Back · PgUp/Dn
+        Read
       </Text>
     </Box>
   );

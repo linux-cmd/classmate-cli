@@ -25,6 +25,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - run: python -m pip install --only-binary=:all: numpy==2.4.6 soxr==1.0.0
+      - run: python voice/test_output.py
       - name: Check bounded playback with an in-memory sink
         run: python voice/test_playback.py
       - run: node dist/main.js /stats

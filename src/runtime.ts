@@ -19,6 +19,11 @@ const event = z
     session: z.string(),
     id: z.number().int(),
     event: z.enum([
+      "device",
+      "configured",
+      "loading",
+      "playing",
+      "played",
       "listening",
       "transcribing",
       "partial",
@@ -33,6 +38,11 @@ const event = z
       "done",
     ]),
     text: z.string().max(1800).optional(),
+    device: z.number().int().nonnegative().optional(),
+    label: z.string().max(240).optional(),
+    detail: z.string().max(900).optional(),
+    rate: z.number().int().optional(),
+    channels: z.number().int().optional(),
     level: z.number().min(0).max(100).optional(),
     names: z.array(z.string().max(48)).max(40).optional(),
     ms: z.number().optional(),
@@ -63,6 +73,8 @@ export const speakers = [
   "dylan",
 ];
 export const settings = z.object({
+  direction: z.enum(["input", "output"]).default("output"),
+  label: z.string().max(240).default(""),
   speed: z.number().min(0.7).max(1.4).default(1),
   backend: z.enum(["Qwen", "Kokoro"]).default("Qwen"),
   voice: z
@@ -148,7 +160,8 @@ export class VoiceRuntime {
           if (e.event === "error")
             job.settle(
               Error(
-                messages[e.text ?? ""] ??
+                e.detail ??
+                  messages[e.text ?? ""] ??
                   "Local speech failed. Check the runtime and output device.",
               ),
             );
@@ -176,7 +189,7 @@ export class VoiceRuntime {
     input.write(line);
   }
   begin(
-    kind: "talk" | "listen" | "warm",
+    kind: "talk" | "listen" | "warm" | "test" | "devices",
     opts: z.input<typeof settings>,
     notify: (e: VoiceEvent) => void,
   ) {

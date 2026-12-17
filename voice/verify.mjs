@@ -23,7 +23,14 @@ const profile = process.argv.includes("--cpu")
   ? { backend: "Kokoro", voice: "af_heart" }
   : { backend: "Qwen", voice: "ryan" };
 const baseline = gpu();
-execFileSync(process.platform==="win32"?".voice/Scripts/python.exe":".voice/bin/python",["voice/test_playback.py"],{stdio:"inherit"});
+for (const suite of ["voice/test_playback.py", "voice/test_output.py"])
+  execFileSync(
+    process.platform === "win32"
+      ? ".voice/Scripts/python.exe"
+      : ".voice/bin/python",
+    [suite],
+    { stdio: "inherit" },
+  );
 try {
   for (const loopback of [false, true]) {
     const t = performance.now();
@@ -94,7 +101,7 @@ try {
       assert.ok(heard);
     }
   }
-  await runtime.begin("warm",profile,()=>{}).done;
+  await runtime.begin("warm", profile, () => {}).done;
   let cancelAt = 0,
     late = 0;
   const turn = runtime.begin("talk", profile, (e) => {

@@ -9,6 +9,7 @@ class Playback:
         self.cancelled = cancelled
         self.resume = resume
         self.closed = Event()
+        self.error = None
         self.failed = Event()
         self.write = write
         self.thread = Thread(target=self.play, daemon=True)
@@ -27,13 +28,14 @@ class Playback:
                 if self.cancelled.is_set():
                     return
                 self.write(block)
-        except Exception:
+        except Exception as exc:
+            self.error = exc
             self.failed.set()
 
     def put(self, block):
         while not self.cancelled.is_set():
             if self.failed.is_set():
-                raise RuntimeError("device")
+                raise RuntimeError(f"device · {self.error}") from self.error
             try:
                 self.blocks.put(block, timeout=0.025)
                 return
@@ -44,4 +46,4 @@ class Playback:
         self.closed.set()
         self.thread.join()
         if self.failed.is_set():
-            raise RuntimeError("device")
+            raise RuntimeError(f"device · {self.error}") from self.error

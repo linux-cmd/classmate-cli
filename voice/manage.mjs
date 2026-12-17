@@ -45,6 +45,7 @@ if (process.argv[2] === "setup") {
     "stream2sentence==1.2.1",
     "faster-whisper==1.2.1",
     "sounddevice==0.5.3",
+    "soxr==1.0.0",
     "psutil==7.2.2",
     "kokoro-onnx==0.6.1",
   ]);

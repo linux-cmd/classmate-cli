@@ -1363,6 +1363,17 @@ export function App({ engine: e }: { engine: Engine }) {
           }
           return;
         }
+        if (!modal && !palette && !input && (k.leftArrow || k.rightArrow)) {
+          navigate(index + (k.leftArrow ? -1 : 1));
+          return;
+        }
+        if (k.tab && palette) {
+          if (options.length)
+            point(
+              (selected + (k.shift ? -1 : 1) + options.length) % options.length,
+            );
+          return;
+        }
         if (k.tab && !modal) {
           navigate(index + (k.shift ? -1 : 1));
           return;
@@ -1424,10 +1435,16 @@ export function App({ engine: e }: { engine: Engine }) {
           return;
         }
         if (palette) point(0);
-        if (k.leftArrow) move(Math.min(typed.length, back + 1));
+        if (k.home) move(typed.length);
+        else if (k.end) move(0);
+        else if (k.leftArrow) move(Math.min(typed.length, back + 1));
         else if (k.rightArrow) move(Math.max(0, back - 1));
         else if (k.backspace || k.delete) {
-          if (caret > 0) {
+          if (k.delete && back > 0) {
+            typed.splice(caret, 1);
+            move(back - 1);
+            type(typed.join(""));
+          } else if (k.backspace && caret > 0) {
             typed.splice(caret - 1, 1);
             type(typed.join(""));
           }

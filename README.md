@@ -1,4 +1,4 @@
-# ClassMate CLI 0.3.1-preview.1 · Live Tutor & Stabilization
+# ClassMate CLI 0.3.1-preview.2 · Live Tutor playback
 
 **Learn anything. Master everything.**
 
@@ -28,9 +28,20 @@ Launch **`classmate`** in an interactive terminal. Try `classmate.cmd` if PowerS
 
 ![Live Tutor showing an AP Statistics review in the terminal](docs/live-tutor.png)
 
-Upgrading from 0.3.0? Run `git pull --ff-only` in a clean checkout and repeat `npm run install:local`. No schema migration or new sign-in is required. Voice is optional.
+Upgrading from 0.3.0 or preview.1? Run `git pull --ff-only` in a clean checkout and repeat `npm run install:local`. No schema migration or new sign-in is required. Voice is optional.
 
 Open **AI Tutor → Live Tutor**, select it from a lesson or find it with **Ctrl+K**. Type a question and press Enter. Use Tab to reach controls, Enter to change a selection, PgUp/PgDn to read and Esc to interrupt or go back. Choose a mode such as Socratic tutoring or oral examination. In Practice, dictate a written answer and confirm it for grading when the paper is submitted. Conversation alone earns no mastery credit.
+
+### Choose and test your speakers
+
+If you have the preview.1 speech environment, rerun `npm run setup:voice -- --download` after updating. This adds Python-SoXR and reuses verified assets.
+
+1. Open Live Tutor with Qwen or Kokoro selected. With an empty prompt, use Left/Right or Tab/Shift+Tab to select **Output** and press Enter.
+2. Filter by name, host API or number. On Windows try **WASAPI**. Check the device name, default rate and maximum channels. Select with Up/Down and press Enter. Choose System default to follow the OS. Devices and volume persist locally outside learning exports.
+3. Start with a comfortable volume. **Test Speaker** sends two soft notes through the neural playback path without loading a model, recording or contacting a provider. The report shows the actual negotiated format, frames and underruns. Successful writes cannot detect mute or prove audibility.
+4. If a saved endpoint disappears, choose it again. Restart Live Tutor after plugging in a new device. Run `npm run doctor:voice -- --devices` to inspect device IDs and WASAPI output checks.
+
+While editing, Left/Right move the caret. Home/End go to either edge. Delete removes the next character and Backspace removes the previous one. Tab selects controls without submitting the draft. Esc leaves control focus. PgUp suspends automatic scrolling during an answer and PgDn at the bottom resumes it. In the main workspace Left/Right switch sections with an empty prompt. Tab cycles filtered results inside the palette.
 
 ### Local neural speech
 
@@ -47,7 +58,7 @@ Diagnostics check model hashes and report GPU availability. Both tests use gener
 
 - Choose **Qwen** for CUDA, **Kokoro** for CPU, system speech where available or text. Select **Warm voice** before a session to load a neural engine. Qwen needs at least 3,000 MiB free on the first GPU at startup. If another model is competing for memory, choose Kokoro. Voice selection, rate and device controls depend on the engine.
 - Choose **Record** to start the microphone. Enter finishes capture or wait for silence. Review and edit the transcript. Enter sends the accepted text to the selected provider. Esc cancels. Only confirmed text and normal learning context go to the provider. ClassMate keeps audio in memory.
-- **Pause** and **Resume** control neural playback. **Interrupt & record** stops the current turn before listening. The level bar reflects audio samples. The timer measures generated audio availability, excluding speaker latency. This is turn-based speech. Physical capture, speaker playback and perceived quality still need validation.
+- **Pause** and **Resume** control neural playback. **Interrupt & record** stops the current turn before listening. The level bar reflects audio samples. The timer measures generated audio availability, excluding speaker latency. This is turn-based speech. A listener confirmed the two notes and Qwen speech on one Windows WASAPI headset. Physical microphone capture and other audio setups remain unverified.
 - If speech fails, keep studying by text. Changing the voice engine leaves the AI provider unchanged. Interrupted turns are labeled in history.
 
 ### Optional Voicebox export

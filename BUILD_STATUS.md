@@ -1,3 +1,14 @@
+# ClassMate CLI 0.3.1-preview.2 · Playback hotfix
+
+C02 WASAPI #36 rejected 24 kHz mono (-9997). Confirmed 48 kHz stereo chime and Qwen speech on the physical endpoint with the listener. No microphone access. The 35% chime wrote 28,800 stereo frames and the spoken test wrote 266,640, both with zero reported underruns. Qwen model readiness took 49.029 s cold. The first output write completed 344 ms after the first phrase. These are device and worker observations, not acoustic latency measurements.
+
+Windows clean install/link, build, check, 62 application tests, 3 queue tests and 8 output tests passed. The installed launcher reported the companion and differentiated x². Streaming conversion tests used simulated devices with real SoXR for 44.1 and 48 kHz and a 24 kHz mono bypass. Real Qwen and Kokoro passed memory-only paced synthesis, synthetic transcription and paused interruption/replacement. The device picker and Test Speaker button have Ink fixture coverage. The hardware check used the production VoiceRuntime directly. No physical microphone, other headsets or non-Windows playback tested.
+
+After upgrading, rerun npm run setup:voice -- --download for Python-SoXR. Existing verified models are reused. Select Output in Live Tutor to pin a named device. No schema or authentication change.
+
+## Historical verification
+
+
 # ClassMate CLI 0.3.1-preview.1 · Live Tutor & Stabilization
 
 **Prerelease.** Tested code b62fc3e. Run `npm run install:local` and launch `classmate`. See the [voice setup and privacy guide](README.md#live-tutor-preview) and [actual Ink capture](docs/live-tutor.png). No SQLite schema change. Preserve the existing sign-in and use disposable CLASSMATE_HOME directories for testing.
