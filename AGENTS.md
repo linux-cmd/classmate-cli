@@ -16,3 +16,7 @@
 - Keep private speech IPC versioned, bounded and scoped to session and turn. Pass no credentials or database paths. Run only the fixed companion. Never execute model text or relax the studio sandbox.
 - Schema 3 separates school, planner and pairing data. Keep Canvas read-only with origin-bound keyring access, explicit context previews and fixture-only CI. Never sample a real school account without permission.
 - Run snapshot tests against a temporary loopback server. Never weaken revision checks, encryption or local-change guards. Test Windows packages with packaging/test-install.ps1 in an isolated target. Review every staged path and upstream license before publication.
+
+## Product website
+
+Every CLI release phase must refresh the release manifest, roadmap states, original versioned screenshots, tagged documentation and website integration tests. Follow website/README.md. Keep website dependencies and Vercel settings isolated from the CLI and parent platform. Never copy private application source, secrets or personal records.
