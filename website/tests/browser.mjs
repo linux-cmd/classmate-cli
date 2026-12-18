@@ -108,7 +108,10 @@ await run(async (p, url, browser) => {
   await p.goto("/");
   assert.equal(await p.locator("html").getAttribute("data-theme"), "dark");
   await p.screenshot({ path: "test-results/dark.png" });
-  await p.locator(".tabs button").last().click();
+  await p.getByRole("button", { name: "Exam prep" }).click();
+  await p.getByRole("button", { name: "Halves" }).click();
+  await p.getByText(/Correct. The standard error/).waitFor();
+  await p.getByRole("button", { name: "Planner", exact: true }).click();
   assert.match(await p.locator(".shot img").getAttribute("src"), /planner/);
   await p.locator("input[type=range]").press("ArrowRight");
   assert.match(await p.locator("label").innerText(), /46/);

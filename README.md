@@ -1,6 +1,15 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="website/public/brand/wordmark-dark.png">
+  <img src="website/public/brand/wordmark-light.png" alt="ClassMate CLI">
+</picture>
+
 # ClassMate CLI 0.4.0-preview.1 · Connected Learning
 
 **Learn anything. Master everything.**
+
+ClassMate CLI — created by [Abhijay Panwar](https://github.com/linux-cmd).
+
+[Official website](https://classmate-cli.vercel.app/) · [Downloads](https://classmate-cli.vercel.app/download) · [Guides](https://classmate-cli.vercel.app/docs) · [Roadmap](https://classmate-cli.vercel.app/roadmap)
 
 [![Verify](https://github.com/linux-cmd/classmate-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/linux-cmd/classmate-cli/actions/workflows/ci.yml)
 

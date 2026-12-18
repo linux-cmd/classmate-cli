@@ -821,3 +821,36 @@ th {
 .intro + .pair {
   padding-top: 52px;
 }
+
+.tryout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  border-block: 1px solid var(--line);
+  padding: 24px 0;
+  margin-top: 24px;
+}
+.tryout div {
+  max-width: 660px;
+}
+.tryout a {
+  white-space: nowrap;
+}
+.tryout p {
+  margin: 6px 0;
+}
+.tryout .tabs {
+  justify-content: flex-start;
+}
+@media (max-width: 740px) {
+  .tryout {
+    display: block;
+  }
+  .tryout p {
+    margin-bottom: 14px;
+  }
+  dialog img {
+    width: max(820px, 100%);
+  }
+}

@@ -56,6 +56,11 @@ export function Picker({ releases }: { releases: Release[] }) {
           {r.date.slice(0, 10)} · {r.preview ? "Preview" : "Stable"}
         </small>
         <h2>{r.tag}</h2>
+        <p>
+          Latest stable · {releases.find((v) => !v.preview)?.tag ?? "None"}
+          <br />
+          Latest preview · {releases.find((v) => v.preview)?.tag ?? "None"}
+        </p>
         <label>
           Release
           <select value={index} onChange={(e) => select(+e.target.value)}>

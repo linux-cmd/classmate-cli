@@ -1,5 +1,7 @@
 # ClassMate CLI website
 
+[Production](https://classmate-cli.vercel.app/) · [Desktop capture](captures/home1440.png) · [Mobile capture](captures/home390.png) · [Dark mode](captures/dark.png) · [Downloads](captures/download1440.png)
+
 This directory is an independent Next.js app. Use Node 24 or 26, npm and local Chrome. From website run the following.
 
 ```sh
