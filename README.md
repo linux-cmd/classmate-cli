@@ -9,7 +9,7 @@
 
 ClassMate CLI — created by [Abhijay Panwar](https://github.com/linux-cmd).
 
-[Official website](https://classmate-cli.vercel.app/) · [Downloads](https://classmate-cli.vercel.app/download) · [Guides](https://classmate-cli.vercel.app/docs) · [Roadmap](https://classmate-cli.vercel.app/roadmap)
+[Official website](https://classmate-cli.vercel.app/) · [Downloads](https://classmate-cli.vercel.app/download) · [Guides](https://classmate-cli.vercel.app/docs) · [Roadmap](https://classmate-cli.vercel.app/roadmap) · [Devpost project](https://devpost.com/software/classmate-cli)
 
 [![Verify](https://github.com/linux-cmd/classmate-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/linux-cmd/classmate-cli/actions/workflows/ci.yml)
 
